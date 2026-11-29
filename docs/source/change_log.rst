@@ -1,8 +1,8 @@
 Changelog
 =========
 
-1.0.1 (2026-11-29) — GitHub release
------------------------------------
+1.0.1 (2026-11-29) — GitHub release (e1893e3)
+---------------------------------------------
 
 An example-data and documentation release published on GitHub; the library API
 is unchanged since ``1.0.0``.
