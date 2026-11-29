@@ -98,3 +98,31 @@ fa_met_params = json.loads(
     .joinpath("data", "fa_met_params.json")
     .read_text()
 )
+
+
+def load_wheat_marker_100():
+    """Load the raw 100-genotype wheat marker matrix.
+
+    The matrix is derived from Taylor, Fruzangohar, and Walter,
+    *Roseworthy 2014 Field trial phenotype data and matching 17K+
+    genotype data*, Adelaide University,
+    https://doi.org/10.25909/23949333.v1.
+
+    The source is licensed under the Creative Commons Attribution 4.0
+    International licence (CC BY 4.0),
+    https://creativecommons.org/licenses/by/4.0/. This modified subset
+    is redistributed under CC BY 4.0; the original authors do not
+    endorse this derived work.
+
+    Modifications: the first 100 genotype rows were retained; the
+    genotype identifiers were joined from the matching phenotype file;
+    the raw allele scores ``(AA, AB, BB) = (1, 0, -1)`` and imputed
+    values are retained unchanged; marker names are unchanged. No
+    phenotype, BLUP, or deregressed-BLUP columns are included.
+    """
+    return pd.read_csv(
+        files("torch_openreml.example_data").joinpath(
+            "data", "wheat_marker_100.csv"
+        ),
+        dtype={"genotype": str},
+    )
