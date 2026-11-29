@@ -7,7 +7,7 @@
 # torch-openreml
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.0.0-blue" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/version-1.0.1-blue" alt="Version 1.0.1">
   <img src="https://img.shields.io/pypi/v/torch-openreml" alt="PyPI version">
   <img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GPL-3.0">
   <img src="https://img.shields.io/badge/python-%3E%3D3.10-blue" alt="Python >=3.10">

@@ -1,6 +1,38 @@
 Changelog
 =========
 
+1.0.1 (2026-11-29) — GitHub release
+-----------------------------------
+
+An example-data and documentation release published on GitHub; the library API
+is unchanged since ``1.0.0``.
+
+New features
+~~~~~~~~~~~~
+
+* ``torch_openreml.example_data.load_wheat_marker_100`` loads
+  ``wheat_marker_100.csv``, a matrix of 100 genotypes by 17,114 markers. The
+  allele scores are coded ``(AA, AB, BB) = (1, 0, -1)``, the continuous imputed
+  values are kept alongside them, and every cell lies in ``[-1, 1]`` with no
+  missing entries, so the matrix multiplies directly into the VanRaden kernels
+  :math:`K_1 = ZZ^\top / d` and :math:`K_2 = K_1 \odot K_1` used by the kernel
+  vignette. The data are redistributed under CC BY 4.0, with the attribution
+  and the list of modifications on the Example Datasets page.
+
+Documentation
+~~~~~~~~~~~~~
+
+* Added eight vignettes covering the matrix and operator interfaces, random
+  intercepts, random slopes, random effects with a known covariance, linear and
+  quadratic kernel models, nonlinear design matrices, and neural-network
+  variance functions.
+* Reworked ``docs/source/vig/vig_factor_analysis.rst`` around a balanced and an
+  unbalanced fit of the simulated FA(2) trial, and extended the comparison to
+  the untested-cell BLUPs and the choice of factor count.
+* The Example Datasets page now documents ``fa_met``, ``fa_met_params`` and
+  ``load_wheat_marker_100`` alongside ``john_alpha``, with their columns,
+  shapes, dtypes, generating values and provenance.
+
 1.0.0 (2026-11-20)
 ------------------
 

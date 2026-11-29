@@ -37,7 +37,7 @@
 .. raw:: html
 
    <p>
-     <img src="https://img.shields.io/badge/version-1.0.0-blue" alt="Version 1.0.0">
+     <img src="https://img.shields.io/badge/version-1.0.1-blue" alt="Version 1.0.1">
      <a href="https://pypi.org/project/torch-openreml/">
        <img src="https://img.shields.io/pypi/v/torch-openreml" alt="PyPI version">
      </a>
