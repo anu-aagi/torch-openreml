@@ -121,6 +121,50 @@ class KroneckerProduct(Operator):
 
         return torch.kron(inverses[0], inverses[1])
 
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the lower-triangular Cholesky factor of the composite matrix.
+
+        The composite is :math:`\\symbf{V} = \\symbf{A} \\otimes \\symbf{B}`,
+        so its factor is
+        :math:`\\symbf{L} = \\symbf{L}_{\\symbf{A}} \\otimes \\symbf{L}_{\\symbf{B}}`:
+        each operand is factored through its own
+        :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky`, and
+        the Kronecker product of two lower-triangular factors is itself lower
+        triangular, so the composite is never factorised densely and its
+        :math:`(mp) \\times (mp)` factor is never formed in full.
+
+        .. warning::
+
+            Both operands must be square and positive definite, otherwise the
+            composite has no Cholesky factor and raises.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Returns:
+            torch.Tensor: The ``n x n`` lower-triangular factor of the
+            composite matrix.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import AR1Matrix, KroneckerProduct, ScalarMatrix
+
+            op = KroneckerProduct(time=AR1Matrix(2), subject=ScalarMatrix(2))
+            free_params = torch.tensor([1.0, 1.0, 1.0])
+            op.manual_cholesky(free_params)
+        """
+        factors = self.operands_manual_cholesky(free_params)
+
+        # torch.kron views its inputs and rejects a transposed layout, which
+        # torch.linalg.cholesky can return (a transposed upper factor).
+        return torch.kron(factors[0].contiguous(), factors[1].contiguous())
+
     def manual_grad(self, free_params=None):
         """
         Compute the Jacobian of :meth:`__call__` with respect to trainable
