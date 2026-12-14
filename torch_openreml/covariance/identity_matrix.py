@@ -128,3 +128,43 @@ class IdentityMatrix(Matrix):
             mat.manual_inverse(torch.tensor([], dtype=torch.float64))
         """
         return self(free_params)
+
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the Cholesky factor of the identity matrix, which is the identity.
+
+        The identity is its own lower-triangular factor with a positive
+        diagonal, :math:`\\symbf{I}_n = \\symbf{I}_n\\symbf{I}_n^\\top`, so the
+        matrix is returned unchanged and no factorisation is required. The
+        override delegates to :meth:`__call__`, and inherits its whole
+        contract rather than restating it.
+
+        Args:
+            free_params (torch.Tensor or dict, optional): Empty 1D parameter
+                tensor whose dtype and device are followed, or an empty
+                parameter dict. If omitted, the PyTorch default dtype and
+                device are used. Default: ``None``.
+
+        Returns:
+            torch.Tensor: The ``n x n`` identity matrix.
+
+        Raises:
+            TypeError: If ``free_params`` is not a Torch tensor or a dict.
+            ValueError: If ``free_params`` is not empty, since the matrix has
+                no parameters to receive.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import IdentityMatrix
+
+            mat = IdentityMatrix(3)
+            mat.manual_cholesky()
+
+        .. jupyter-execute::
+
+            mat.manual_cholesky(torch.tensor([], dtype=torch.float64))
+        """
+        return self(free_params)
