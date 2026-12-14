@@ -25,6 +25,7 @@
       ~BlockDiagonal.get_intermediates
       ~BlockDiagonal.grad
       ~BlockDiagonal.grad_tree
+      ~BlockDiagonal.manual_cholesky
       ~BlockDiagonal.manual_grad
       ~BlockDiagonal.manual_inverse
       ~BlockDiagonal.operands_grad

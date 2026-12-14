@@ -25,6 +25,7 @@
       ~MarginalCovariance.get_intermediates
       ~MarginalCovariance.grad
       ~MarginalCovariance.grad_tree
+      ~MarginalCovariance.manual_cholesky
       ~MarginalCovariance.manual_grad
       ~MarginalCovariance.manual_inverse
       ~MarginalCovariance.operands_grad

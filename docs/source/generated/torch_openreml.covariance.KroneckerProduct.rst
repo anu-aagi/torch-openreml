@@ -25,6 +25,7 @@
       ~KroneckerProduct.get_intermediates
       ~KroneckerProduct.grad
       ~KroneckerProduct.grad_tree
+      ~KroneckerProduct.manual_cholesky
       ~KroneckerProduct.manual_grad
       ~KroneckerProduct.manual_inverse
       ~KroneckerProduct.operands_grad

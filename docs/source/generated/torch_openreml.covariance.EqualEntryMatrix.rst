@@ -22,6 +22,7 @@
       ~EqualEntryMatrix.get_default_dtype_device
       ~EqualEntryMatrix.get_intermediates
       ~EqualEntryMatrix.grad
+      ~EqualEntryMatrix.manual_cholesky
       ~EqualEntryMatrix.manual_grad
       ~EqualEntryMatrix.manual_inverse
       ~EqualEntryMatrix.reset_intermediates

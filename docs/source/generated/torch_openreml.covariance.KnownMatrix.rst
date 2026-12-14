@@ -22,6 +22,7 @@
       ~KnownMatrix.get_default_dtype_device
       ~KnownMatrix.get_intermediates
       ~KnownMatrix.grad
+      ~KnownMatrix.manual_cholesky
       ~KnownMatrix.manual_grad
       ~KnownMatrix.manual_inverse
       ~KnownMatrix.reset_intermediates

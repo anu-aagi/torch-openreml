@@ -25,6 +25,7 @@
       ~Stack.get_intermediates
       ~Stack.grad
       ~Stack.grad_tree
+      ~Stack.manual_cholesky
       ~Stack.manual_grad
       ~Stack.manual_inverse
       ~Stack.operands_grad

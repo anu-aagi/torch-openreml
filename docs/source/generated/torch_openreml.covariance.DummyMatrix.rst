@@ -22,6 +22,7 @@
       ~DummyMatrix.get_default_dtype_device
       ~DummyMatrix.get_intermediates
       ~DummyMatrix.grad
+      ~DummyMatrix.manual_cholesky
       ~DummyMatrix.manual_grad
       ~DummyMatrix.manual_inverse
       ~DummyMatrix.reset_intermediates

@@ -22,6 +22,7 @@
       ~Matrix.get_default_dtype_device
       ~Matrix.get_intermediates
       ~Matrix.grad
+      ~Matrix.manual_cholesky
       ~Matrix.manual_grad
       ~Matrix.manual_inverse
       ~Matrix.reset_intermediates

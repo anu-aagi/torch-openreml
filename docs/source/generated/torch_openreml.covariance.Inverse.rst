@@ -25,6 +25,7 @@
       ~Inverse.get_intermediates
       ~Inverse.grad
       ~Inverse.grad_tree
+      ~Inverse.manual_cholesky
       ~Inverse.manual_grad
       ~Inverse.manual_inverse
       ~Inverse.operands_grad

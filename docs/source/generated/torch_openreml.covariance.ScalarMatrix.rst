@@ -22,6 +22,7 @@
       ~ScalarMatrix.get_default_dtype_device
       ~ScalarMatrix.get_intermediates
       ~ScalarMatrix.grad
+      ~ScalarMatrix.manual_cholesky
       ~ScalarMatrix.manual_grad
       ~ScalarMatrix.manual_inverse
       ~ScalarMatrix.reset_intermediates

@@ -25,6 +25,7 @@
       ~Sum.get_intermediates
       ~Sum.grad
       ~Sum.grad_tree
+      ~Sum.manual_cholesky
       ~Sum.manual_grad
       ~Sum.manual_inverse
       ~Sum.operands_grad

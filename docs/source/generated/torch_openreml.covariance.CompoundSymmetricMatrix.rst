@@ -22,6 +22,7 @@
       ~CompoundSymmetricMatrix.get_default_dtype_device
       ~CompoundSymmetricMatrix.get_intermediates
       ~CompoundSymmetricMatrix.grad
+      ~CompoundSymmetricMatrix.manual_cholesky
       ~CompoundSymmetricMatrix.manual_grad
       ~CompoundSymmetricMatrix.manual_inverse
       ~CompoundSymmetricMatrix.reset_intermediates

@@ -25,6 +25,7 @@
       ~Transpose.get_intermediates
       ~Transpose.grad
       ~Transpose.grad_tree
+      ~Transpose.manual_cholesky
       ~Transpose.manual_grad
       ~Transpose.manual_inverse
       ~Transpose.operands_grad

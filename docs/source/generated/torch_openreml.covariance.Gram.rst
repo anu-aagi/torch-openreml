@@ -25,6 +25,7 @@
       ~Gram.get_intermediates
       ~Gram.grad
       ~Gram.grad_tree
+      ~Gram.manual_cholesky
       ~Gram.manual_grad
       ~Gram.manual_inverse
       ~Gram.operands_grad

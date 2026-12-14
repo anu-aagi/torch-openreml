@@ -25,6 +25,7 @@
       ~CovariancePropagation.get_intermediates
       ~CovariancePropagation.grad
       ~CovariancePropagation.grad_tree
+      ~CovariancePropagation.manual_cholesky
       ~CovariancePropagation.manual_grad
       ~CovariancePropagation.manual_inverse
       ~CovariancePropagation.operands_grad

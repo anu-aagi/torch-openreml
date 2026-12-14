@@ -22,6 +22,7 @@
       ~SimpleMatrix.get_default_dtype_device
       ~SimpleMatrix.get_intermediates
       ~SimpleMatrix.grad
+      ~SimpleMatrix.manual_cholesky
       ~SimpleMatrix.manual_grad
       ~SimpleMatrix.manual_inverse
       ~SimpleMatrix.reset_intermediates

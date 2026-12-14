@@ -22,6 +22,7 @@
       ~LowerTriangularMatrix.get_default_dtype_device
       ~LowerTriangularMatrix.get_intermediates
       ~LowerTriangularMatrix.grad
+      ~LowerTriangularMatrix.manual_cholesky
       ~LowerTriangularMatrix.manual_grad
       ~LowerTriangularMatrix.manual_inverse
       ~LowerTriangularMatrix.reset_intermediates

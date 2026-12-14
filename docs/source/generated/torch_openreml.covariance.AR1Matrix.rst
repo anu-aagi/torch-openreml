@@ -22,6 +22,7 @@
       ~AR1Matrix.get_default_dtype_device
       ~AR1Matrix.get_intermediates
       ~AR1Matrix.grad
+      ~AR1Matrix.manual_cholesky
       ~AR1Matrix.manual_grad
       ~AR1Matrix.manual_inverse
       ~AR1Matrix.reset_intermediates

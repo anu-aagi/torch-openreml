@@ -22,6 +22,7 @@
       ~Adapter.get_default_dtype_device
       ~Adapter.get_intermediates
       ~Adapter.grad
+      ~Adapter.manual_cholesky
       ~Adapter.manual_grad
       ~Adapter.manual_inverse
       ~Adapter.reset_intermediates

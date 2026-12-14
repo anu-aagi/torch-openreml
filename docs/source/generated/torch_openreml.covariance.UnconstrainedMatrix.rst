@@ -22,6 +22,7 @@
       ~UnconstrainedMatrix.get_default_dtype_device
       ~UnconstrainedMatrix.get_intermediates
       ~UnconstrainedMatrix.grad
+      ~UnconstrainedMatrix.manual_cholesky
       ~UnconstrainedMatrix.manual_grad
       ~UnconstrainedMatrix.manual_inverse
       ~UnconstrainedMatrix.reset_intermediates

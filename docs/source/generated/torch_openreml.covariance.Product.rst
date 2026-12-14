@@ -25,6 +25,7 @@
       ~Product.get_intermediates
       ~Product.grad
       ~Product.grad_tree
+      ~Product.manual_cholesky
       ~Product.manual_grad
       ~Product.manual_inverse
       ~Product.operands_grad

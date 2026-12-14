@@ -25,6 +25,7 @@
       ~Augment.get_intermediates
       ~Augment.grad
       ~Augment.grad_tree
+      ~Augment.manual_cholesky
       ~Augment.manual_grad
       ~Augment.manual_inverse
       ~Augment.operands_grad

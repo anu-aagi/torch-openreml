@@ -25,6 +25,7 @@
       ~HadamardProduct.get_intermediates
       ~HadamardProduct.grad
       ~HadamardProduct.grad_tree
+      ~HadamardProduct.manual_cholesky
       ~HadamardProduct.manual_grad
       ~HadamardProduct.manual_inverse
       ~HadamardProduct.operands_grad

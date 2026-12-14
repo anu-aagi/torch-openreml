@@ -25,6 +25,7 @@
       ~Operator.get_intermediates
       ~Operator.grad
       ~Operator.grad_tree
+      ~Operator.manual_cholesky
       ~Operator.manual_grad
       ~Operator.manual_inverse
       ~Operator.operands_grad
