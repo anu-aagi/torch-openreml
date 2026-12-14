@@ -55,12 +55,17 @@ class KnownMatrix(Matrix):
 
         self._matrix = matrix
         self._inverse = None
+        self._cholesky = None
         if matrix.shape[0] == matrix.shape[1]:
-            try:
-                with torch.no_grad():
+            with torch.no_grad():
+                try:
                     self._inverse = torch.linalg.inv(matrix)
-            except RuntimeError:
-                self._inverse = None
+                except RuntimeError:
+                    self._inverse = None
+                try:
+                    self._cholesky = torch.linalg.cholesky(matrix)
+                except RuntimeError:
+                    self._cholesky = None
         super().__init__(tuple(matrix.shape), {})
 
     @property
@@ -120,3 +125,37 @@ class KnownMatrix(Matrix):
             )
         params = self.build_params(free_params, include_fixed=False, trans=False)
         return self._inverse.to(device=params.device, dtype=params.dtype).clone()
+
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the Cholesky factor of the known matrix.
+
+        The factor is computed once at construction when the matrix is square
+        and positive definite; this method only casts the stored factor to the
+        dtype and device resolved from ``free_params``. It agrees exactly with
+        :func:`torch.linalg.cholesky` applied to :meth:`__call__`, including
+        that method's convention of reading only the lower triangle, so the
+        matrix must be symmetric positive definite for the factor to satisfy
+        :math:`\\symbf{L}\\symbf{L}^\\top = \\symbf{V}`.
+
+        Args:
+            free_params (torch.Tensor or dict, optional): Empty parameter
+                tensor or dict.  A tensor controls the dtype and device of
+                the returned factor.  If omitted, the PyTorch default dtype
+                and device are used.  Default: ``None``.
+
+        Returns:
+            torch.Tensor: The lower-triangular Cholesky factor of the known
+            matrix, of shape :attr:`shape`.
+
+        Raises:
+            NotImplementedError: If the matrix is not square or not positive
+                definite, so no factor exists.
+        """
+        if self._cholesky is None:
+            raise NotImplementedError(
+                "KnownMatrix has no Cholesky factor: the matrix must be "
+                "square and positive definite."
+            )
+        params = self.build_params(free_params, include_fixed=False, trans=False)
+        return self._cholesky.to(device=params.device, dtype=params.dtype).clone()
