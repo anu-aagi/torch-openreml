@@ -143,6 +143,51 @@ class BlockDiagonal(Operator):
 
         return torch.block_diag(*inverses)
 
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the lower-triangular Cholesky factor of the composite matrix.
+
+        The composite is
+        :math:`\\symbf{V} = \\mathrm{blockdiag}(\\symbf{V}_0, \\symbf{V}_1, \\ldots)`,
+        so its factor is
+        :math:`\\symbf{L} = \\mathrm{blockdiag}(\\symbf{L}_0, \\symbf{L}_1, \\ldots)`:
+        each operand is factored through its own
+        :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky` and the
+        results are placed back on the diagonal, so the composite is never
+        factorised densely.
+
+        .. warning::
+
+            Every operand must be square and positive definite, otherwise the
+            composite has no Cholesky factor and raises.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Returns:
+            torch.Tensor: The ``n x n`` lower-triangular factor of the
+            composite matrix.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import ScalarMatrix, DiagonalMatrix, BlockDiagonal
+
+            op = BlockDiagonal(
+                residual=ScalarMatrix(3),
+                random=DiagonalMatrix(2)
+            )
+            free_params = torch.tensor([0.5, 0.0, 1.0])
+            op.manual_cholesky(free_params)
+        """
+        factors = self.operands_manual_cholesky(free_params)
+
+        return torch.block_diag(*factors)
+
     def manual_grad(self, free_params=None):
         """
         Compute the Jacobian of :meth:`__call__` with respect to trainable
