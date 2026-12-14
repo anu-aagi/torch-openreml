@@ -706,6 +706,66 @@ class Operator(Matrix):
 
         return inverses
 
+    def operands_manual_cholesky(self, free_params=None):
+        """
+        Compute each operand's closed-form Cholesky factor at the current free
+        parameters.
+
+        Splits ``free_params`` into per-operand slices, calls
+        :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky` on each
+        :class:`~torch_openreml.covariance.matrix.Matrix` operand, and casts
+        and factorises each fixed tensor operand. A
+        :class:`~torch_openreml.covariance.matrix.Matrix` operand is never
+        built here, so an analytic factor — or a nested operator's own
+        structured factor — is used instead of factorising the operand
+        densely.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary.
+                If omitted, default values are used. Default: ``None``.
+
+        Returns:
+            list of torch.Tensor: Each operand's lower-triangular factor, in
+            the order of :attr:`operands`.
+
+        Raises:
+            TypeError: If ``free_params`` is not a Torch tensor.
+            ValueError: If ``free_params`` is not a 1D tensor or has the
+                wrong length, or if ``free_params`` is a dict with missing
+                or unexpected keys.
+            NotImplementedError: If a :class:`Matrix` operand has no
+                closed-form Cholesky factor of its own.
+
+        Example:
+            .. jupyter-execute::
+
+                import torch
+                from torch_openreml.covariance import ScalarMatrix, Sum
+
+                x = Sum(ScalarMatrix(2), ScalarMatrix(2))
+                factors = x.operands_manual_cholesky(torch.tensor([1.0, 2.0]))
+                print(factors[0])
+                print(factors[1])
+        """
+        if free_params is None:
+            free_params = self.free_param_defaults
+        free_params = self._from_free_param_dict(free_params)
+        device, dtype = self._check_param_tensor(free_params, length=self.num_free_params)
+
+        factors = []
+
+        for operand in self.operands.values():
+            if isinstance(operand, Matrix):
+                operand_params = free_params[0:operand.num_free_params]
+                free_params = free_params[operand.num_free_params:]
+
+                factors.append(operand.manual_cholesky(operand_params))
+            else:
+                factors.append(torch.linalg.cholesky(operand.to(device=device, dtype=dtype)))
+
+        return factors
+
     def reset_intermediates(self):
         """
         Clear the intermediate caches of this operator and its operands.
