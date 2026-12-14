@@ -153,7 +153,7 @@ class CForm:
         tensor_dict = self.preprocess_input(model, y, x, free_params, grad=False)
         return self.loglik_from_tensors(**tensor_dict)
 
-    def loglik_from_tensors(self, x, y, z, g, r, g_inv=None, r_inv=None):
+    def loglik_from_tensors(self, x, y, z, g, r, g_inv=None, r_inv=None, g_chol=None, r_chol=None):
         r"""Evaluate the C-form restricted log-likelihood from tensors.
 
         Args:
@@ -168,6 +168,14 @@ class CForm:
             r_inv: Optional precomputed inverse of ``r``.  When supplied it
                 is used for the C-form block instead of forming the inverse
                 from a Cholesky factorisation.
+            g_chol: Optional precomputed lower-triangular Cholesky factor of
+                ``g`` (``g_chol @ g_chol.T == g``).  When supplied it is
+                used for the log-determinant and, if ``g_inv`` is ``None``,
+                for the inverse; otherwise the factorisation is computed.
+            r_chol: Optional precomputed lower-triangular Cholesky factor of
+                ``r`` (``r_chol @ r_chol.T == r``).  When supplied it is
+                used for the log-determinant and, if ``r_inv`` is ``None``,
+                for the inverse; otherwise the factorisation is computed.
 
         Returns:
             torch.Tensor: Scalar restricted log-likelihood.
@@ -176,20 +184,18 @@ class CForm:
         scalar = {}
         vector = {}
 
+        matrix["L_R"] = r_chol if r_chol is not None else torch.linalg.cholesky(matrix["R"])
         if r_inv is None:
-            matrix["L_R"] = torch.linalg.cholesky(matrix["R"])
             matrix["R^{-1}"] = torch.cholesky_inverse(matrix["L_R"])
         else:
             matrix["R^{-1}"] = r_inv
-            matrix["L_R"] = torch.linalg.cholesky(matrix["R"])
         scalar["logdet_R"] = 2.0 * torch.log(torch.diagonal(matrix["L_R"])).sum()
 
+        matrix["L_G"] = g_chol if g_chol is not None else torch.linalg.cholesky(matrix["G"])
         if g_inv is None:
-            matrix["L_G"] = torch.linalg.cholesky(matrix["G"])
             matrix["G^{-1}"] = torch.cholesky_inverse(matrix["L_G"])
         else:
             matrix["G^{-1}"] = g_inv
-            matrix["L_G"] = torch.linalg.cholesky(matrix["G"])
         scalar["logdet_G"] = 2.0 * torch.log(torch.diagonal(matrix["L_G"])).sum()
 
         scalar["P"] = matrix["X"].shape[1]
@@ -263,20 +269,32 @@ class CForm:
             g_inv = model.G.manual_inverse(free_params_g)
         except NotImplementedError:
             pass
+        g_chol = None
+        if g_inv is None:
+            try:
+                g_chol = model.G.manual_cholesky(free_params_g)
+            except NotImplementedError:
+                pass
 
         r_inv = None
         try:
             r_inv = model.R.manual_inverse(free_params_r)
         except NotImplementedError:
             pass
+        r_chol = None
         if r_inv is None:
+            try:
+                r_chol = model.R.manual_cholesky(free_params_r)
+            except NotImplementedError:
+                pass
+        if r_inv is None and r_chol is None:
             n = r.shape[0]
             r = r + 1e-6 * torch.eye(n, dtype=r.dtype, device=r.device)
 
-        return self.c_inverse_blocks_from_tensors(x, z, g, r, g_inv=g_inv, r_inv=r_inv)
+        return self.c_inverse_blocks_from_tensors(x, z, g, r, g_inv=g_inv, r_inv=r_inv, g_chol=g_chol, r_chol=r_chol)
 
     @torch.no_grad()
-    def c_inverse_blocks_from_tensors(self, x, z, g, r, g_inv=None, r_inv=None):
+    def c_inverse_blocks_from_tensors(self, x, z, g, r, g_inv=None, r_inv=None, g_chol=None, r_chol=None):
         r"""Compute the blocks of :math:`\symbf{C}^{-1}` from tensors.
 
         The coefficient matrix is
@@ -308,11 +326,17 @@ class CForm:
             g: Random-effect covariance matrix of shape ``(q, q)``.
             r: Residual covariance matrix of shape ``(n, n)``.
             g_inv: Optional precomputed inverse of ``g``.  If ``None``,
-                it is computed from a Cholesky factorisation.  A
-                supplied value is used as given.
+                it is computed from the Cholesky factorisation (using
+                ``g_chol`` when supplied).  A supplied value is used as given.
             r_inv: Optional precomputed inverse of ``r``.  If ``None``,
-                it is computed from a Cholesky factorisation.  A
-                supplied value is used as given.
+                it is computed from the Cholesky factorisation (using
+                ``r_chol`` when supplied).  A supplied value is used as given.
+            g_chol: Optional precomputed lower-triangular Cholesky factor of
+                ``g`` (``g_chol @ g_chol.T == g``).  Used only when
+                ``g_inv`` is ``None``; otherwise the factorisation is computed.
+            r_chol: Optional precomputed lower-triangular Cholesky factor of
+                ``r`` (``r_chol @ r_chol.T == r``).  Used only when
+                ``r_inv`` is ``None``; otherwise the factorisation is computed.
 
         Returns:
             tuple: ``(c11, c12, c21, c22)``, the blocks of
@@ -320,9 +344,11 @@ class CForm:
             ``(q, p)`` and ``(q, q)``.
         """
         if r_inv is None:
-            r_inv = torch.cholesky_inverse(torch.linalg.cholesky(r))
+            r_chol = r_chol if r_chol is not None else torch.linalg.cholesky(r)
+            r_inv = torch.cholesky_inverse(r_chol)
         if g_inv is None:
-            g_inv = torch.cholesky_inverse(torch.linalg.cholesky(g))
+            g_chol = g_chol if g_chol is not None else torch.linalg.cholesky(g)
+            g_inv = torch.cholesky_inverse(g_chol)
 
         p = x.shape[1]
         w = torch.cat([x, z], dim=1)
@@ -336,7 +362,7 @@ class CForm:
         c22 = c_inv[p:, p:]
         return c11, c12, c21, c22
 
-    def preprocess_input(self, model, y, x, free_params, grad=True):
+    def preprocess_input(self, model, y, x, free_params, grad=True, require_loglik=True):
         r"""Prepare the tensors needed by :meth:`ai_step`.
 
         The model supplies :math:`\symbf{Z}`, :math:`\symbf{G}` and
@@ -353,12 +379,19 @@ class CForm:
             grad (bool, optional): Whether to compute ``dz``, ``dg``
                 and ``dr``.  Set to ``False`` for loglik-only evaluation.
                 Default: ``True``.
+            require_loglik (bool, optional): Whether the consumer will need
+                the log-determinant of :math:`\symbf{G}` and :math:`\symbf{R}`.
+                When ``False``, closed-form Cholesky factors are requested
+                only if the corresponding inverse is also missing.
+                Default: ``True``.
 
         Returns:
             dict: Prepared tensors with keys ``x``, ``y``, ``z``, ``g``,
-            ``r``, ``g_inv`` and ``r_inv``.  When ``grad`` is ``True`` the
-            derivative keys ``dz``, ``dg`` and ``dr`` are included as well;
-            when it is ``False`` they are omitted.
+            ``r``, ``g_inv``, ``r_inv``, ``g_chol`` and ``r_chol``.  The
+            factors are ``None`` when closed-form factors are unavailable or
+            were not requested.  When ``grad`` is ``True`` the derivative
+            keys ``dz``, ``dg`` and ``dr`` are included as well; when it is
+            ``False`` they are omitted.
 
         Raises:
             RuntimeError: If ``model`` has no random-effect term or no
@@ -415,15 +448,38 @@ class CForm:
         except NotImplementedError:
             pass
 
+        g_chol = None
+        if require_loglik or g_inv is None:
+            try:
+                g_chol = model.G.manual_cholesky(free_params_g)
+            except NotImplementedError:
+                pass
+
         r_inv = None
         try:
             r_inv = model.R.manual_inverse(free_params_r)
         except NotImplementedError:
             pass
-        if r_inv is None:
+        r_chol = None
+        if require_loglik or r_inv is None:
+            try:
+                r_chol = model.R.manual_cholesky(free_params_r)
+            except NotImplementedError:
+                pass
+        if r_inv is None and r_chol is None:
             r = r + 1e-6 * torch.eye(n, dtype=r.dtype, device=r.device)
 
-        data = {"x": x, "y": y, "z": z, "g": g, "r": r, "g_inv": g_inv, "r_inv": r_inv}
+        data = {
+            "x": x,
+            "y": y,
+            "z": z,
+            "g": g,
+            "r": r,
+            "g_inv": g_inv,
+            "r_inv": r_inv,
+            "g_chol": g_chol,
+            "r_chol": r_chol,
+        }
         if grad:
             data.update({"dz": dz, "dg": dg, "dr": dr})
         return data
@@ -465,12 +521,12 @@ class CForm:
         """
         if not self.eligible(model):
             raise RuntimeError("CForm requires at least one random-effect term with free parameters.")
-        tensor_dict = self.preprocess_input(model, y, x, free_params)
+        tensor_dict = self.preprocess_input(model, y, x, free_params, require_loglik=require_loglik)
         score, ai, loglik = self.ai_step_from_tensors(**tensor_dict, require_loglik=require_loglik)
         return score, ai, loglik
 
     @torch.no_grad()
-    def ai_step_from_tensors(self, x, y, z, g, r, dz, dg, dr, g_inv=None, r_inv=None, require_loglik=True):
+    def ai_step_from_tensors(self, x, y, z, g, r, dz, dg, dr, g_inv=None, r_inv=None, require_loglik=True, g_chol=None, r_chol=None):
         r"""Compute the REML score and average information for one AI step.
 
         The parameters are ordered as ``[Z, G, R]``.  With
@@ -532,14 +588,24 @@ class CForm:
             dg: Derivatives of ``g`` with shape ``(kg, q, q)``.
             dr: Derivatives of ``r`` with shape ``(kr, n, n)``.
             g_inv: Optional precomputed inverse of ``g``.  If ``None``,
-                it is computed from a Cholesky factorisation.  A
-                supplied value is used as given.
+                it is computed from the Cholesky factorisation (using
+                ``g_chol`` when supplied).  A supplied value is used as given.
             r_inv: Optional precomputed inverse of ``r``.  If ``None``,
-                it is computed from a Cholesky factorisation.  A
-                supplied value is used as given.
+                it is computed from the Cholesky factorisation (using
+                ``r_chol`` when supplied).  A supplied value is used as given.
             require_loglik: If ``True``, return the restricted
                 log-likelihood.  If ``False``, return ``torch.nan`` and skip
                 the log-determinant calculations.
+            g_chol: Optional precomputed lower-triangular Cholesky factor of
+                ``g`` (``g_chol @ g_chol.T == g``).  When supplied it is
+                used for the log-determinant and, if ``g_inv`` is ``None``,
+                for the inverse; otherwise the factorisation is computed
+                when needed.
+            r_chol: Optional precomputed lower-triangular Cholesky factor of
+                ``r`` (``r_chol @ r_chol.T == r``).  When supplied it is
+                used for the log-determinant and, if ``r_inv`` is ``None``,
+                for the inverse; otherwise the factorisation is computed
+                when needed.
         Raises:
             ValueError: If ``dz``, ``dg`` and ``dr`` all have a
                 zero-length parameter dimension.
@@ -577,7 +643,7 @@ class CForm:
 
         # P = R^{-1} - U C^{-1} U',  U = R^{-1} W,  W = [X, Z]
         if r_inv is None:
-            matrix["L_R"] = torch.linalg.cholesky(matrix["R"])
+            matrix["L_R"] = r_chol if r_chol is not None else torch.linalg.cholesky(matrix["R"])
             matrix["R^{-1}"] = torch.cholesky_inverse(matrix["L_R"])
             if require_loglik:
                 scalar["logdet_R"] = 2.0 * torch.log(torch.diagonal(matrix["L_R"])).sum()
@@ -586,13 +652,13 @@ class CForm:
         else:
             matrix["R^{-1}"] = r_inv
             if require_loglik:
-                matrix["L_R"] = torch.linalg.cholesky(matrix["R"])
+                matrix["L_R"] = r_chol if r_chol is not None else torch.linalg.cholesky(matrix["R"])
                 scalar["logdet_R"] = 2.0 * torch.log(torch.diagonal(matrix["L_R"])).sum()
             else:
                 scalar["logdet_R"] = None
 
         if g_inv is None:
-            matrix["L_G"] = torch.linalg.cholesky(matrix["G"])
+            matrix["L_G"] = g_chol if g_chol is not None else torch.linalg.cholesky(matrix["G"])
             matrix["G^{-1}"] = torch.cholesky_solve(torch.eye(matrix["G"].shape[0], dtype=matrix["G"].dtype, device=matrix["G"].device), matrix["L_G"])
             if require_loglik:
                 scalar["logdet_G"] = 2.0 * torch.log(torch.diagonal(matrix["L_G"])).sum()
@@ -601,7 +667,7 @@ class CForm:
         else:
             matrix["G^{-1}"] = g_inv
             if require_loglik:
-                matrix["L_G"] = torch.linalg.cholesky(matrix["G"])
+                matrix["L_G"] = g_chol if g_chol is not None else torch.linalg.cholesky(matrix["G"])
                 scalar["logdet_G"] = 2.0 * torch.log(torch.diagonal(matrix["L_G"])).sum()
             else:
                 scalar["logdet_G"] = None
