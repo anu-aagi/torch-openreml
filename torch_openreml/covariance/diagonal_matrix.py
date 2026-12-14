@@ -108,6 +108,41 @@ class DiagonalMatrix(Matrix):
 
         return torch.diag(1 / sigma2)
 
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the Cholesky factor of the matrix from its closed form.
+
+        The matrix is
+        :math:`\\symbf{V} = \\mathrm{diag}(\\sigma^2_0, \\ldots, \\sigma^2_{n-1})`,
+        so its Cholesky factor is
+        :math:`\\symbf{L} = \\mathrm{diag}(\\sigma_0, \\ldots, \\sigma_{n-1})`
+        with :math:`\\sigma_i = \\sqrt{\\sigma^2_i}`. The parameters are
+        variances, so the factor carries their square roots.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Returns:
+            torch.Tensor: The ``n x n`` lower-triangular Cholesky factor of
+            the constructed matrix.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import DiagonalMatrix
+
+            mat = DiagonalMatrix(3)
+            free_params = torch.tensor([0.0, 0.5, 1.0])
+            mat.manual_cholesky(free_params)
+        """
+        sigma2 = self.build_params(free_params)
+
+        return torch.diag(torch.sqrt(sigma2))
+
     def manual_grad(self, free_params=None):
         """
         Compute the Jacobian of :meth:`__call__` with respect to trainable
