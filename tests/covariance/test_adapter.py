@@ -116,6 +116,53 @@ class TestAdapter:
         with pytest.raises(NotImplementedError, match="closed-form inverse"):
             mat.manual_inverse(torch.tensor([0.0]))
 
+    def test_manual_cholesky_matches_numeric_cholesky(self):
+        """The forwarded closed form agrees with factorising the built matrix."""
+        mat = make_adapter()
+        theta = torch.tensor([0.3])
+        assert torch.allclose(
+            mat.manual_cholesky(theta),
+            torch.linalg.cholesky(mat(theta)),
+            atol=1e-6,
+        )
+
+    def test_manual_cholesky_forwards_mapped_params(self):
+        """param_map receives the adapter's untransformed parameters, as in __call__."""
+        seen = []
+        mat = make_adapter(seen=seen)
+        mat.manual_cholesky(torch.tensor([0.4]))
+        assert len(seen) == 1
+        assert torch.allclose(seen[0], torch.tensor([0.4]))
+
+    def test_manual_cholesky_default_and_dict_inputs(self):
+        mat = make_adapter()
+        expected = mat.manual_cholesky(torch.tensor([0.0]))
+        assert torch.allclose(mat.manual_cholesky(), expected)
+        assert torch.allclose(mat.manual_cholesky({"logit": torch.tensor([0.0])}), expected)
+
+    def test_manual_cholesky_uses_adaptee_closed_form(self, monkeypatch):
+        """The adaptee's closed form is used, so no dense factorisation happens."""
+        mat = make_adapter()
+        calls = []
+
+        def counting_cholesky(x):
+            calls.append(x)
+            raise AssertionError("torch.linalg.cholesky must not be called")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        mat.manual_cholesky(torch.tensor([0.2]))
+        assert calls == []
+
+    def test_manual_cholesky_raises_when_adaptee_has_no_closed_form(self):
+        """A missing adaptee closed form propagates as NotImplementedError."""
+        mat = Adapter(
+            UnconstrainedMatrix(2),
+            make_param_specs(),
+            lambda params: torch.cat([params, params, params]),
+        )
+        with pytest.raises(NotImplementedError, match="closed-form Cholesky"):
+            mat.manual_cholesky(torch.tensor([0.0]))
+
     def test_param_specs_returns_stored_specs(self):
         """param_specs is the stored dict, not a rebuild: mutations take effect."""
         mat = make_adapter()

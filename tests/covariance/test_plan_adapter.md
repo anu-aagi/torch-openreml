@@ -7,8 +7,8 @@ reparameterises an existing `Matrix` (the *adaptee*). A user-supplied
 `param_map` maps the adapter's own untransformed free parameters to the
 adaptee's parameter vector, so a different parameterisation (for example two
 variances summing to one) can be fitted without changing the adaptee. The
-adapter's own transforms must be `TransformIdentity`; `manual_inverse` is
-forwarded to the adaptee, and cache toggles propagate down.
+adapter's own transforms must be `TransformIdentity`; `manual_inverse` and
+`manual_cholesky` are forwarded to the adaptee, and cache toggles propagate down.
 
 Covered by `tests/covariance/test_adapter.py`.
 
@@ -45,6 +45,16 @@ Covered by `tests/covariance/test_adapter.py`.
 - Propagates `NotImplementedError` when the adaptee has no closed-form
   inverse.
 
+### `manual_cholesky`
+
+- Matches `torch.linalg.cholesky(V)` for the built matrix.
+- Forwards the *mapped* parameters, not the raw ones, and does not call
+  `torch.linalg.cholesky` when the adaptee has a closed form (asserted by
+  monkeypatching `torch.linalg.cholesky` to fail).
+- Accepts defaults and dict input.
+- Propagates `NotImplementedError` when the adaptee has no closed-form
+  Cholesky factor.
+
 ### Gradients
 
 - `manual_grad` shape is `(num_free_params, *shape)` and its names match
@@ -62,14 +72,14 @@ Covered by `tests/covariance/test_adapter.py`.
 ## 3. How to test
 
 - Arrange → Act → Assert, grouped by concern: construction, call, inverse,
-  parameter mapping, gradients, cache, repr.
+  Cholesky factor, parameter mapping, gradients, cache, repr.
 - Build a concrete adapter over `DiagonalMatrix(2)` whose `param_map` is
   `sigmoid(θ), 1 - sigmoid(θ)`; compare against `DiagonalMatrix(2)` called
   with the mapped vector.
 - Use `AR1Matrix(3)` as a caching adaptee when asserting cache propagation.
 - Compare manual and automatic Jacobians with `torch.allclose`.
-- Monkeypatch `torch.linalg.inv` to prove the forward path uses the adaptee's
-  closed form.
+- Monkeypatch `torch.linalg.inv` and `torch.linalg.cholesky` to prove the
+  forward paths use the adaptee's closed forms.
 
 ## 4. Key Risks
 
@@ -81,7 +91,8 @@ Covered by `tests/covariance/test_adapter.py`.
 - **Inverse forwarding**: the closed-form inverse must be the adaptee's,
   evaluated at the mapped parameters. Falling back to a dense inverse would
   be correct numerically but loses the closed form, so it is asserted via a
-  monkeypatched `torch.linalg.inv`.
+  monkeypatched `torch.linalg.inv`. The same forwarding contract applies to
+  `manual_cholesky`, asserted via a monkeypatched `torch.linalg.cholesky`.
 - **Cache propagation**: a stale adaptee cache after `disable_cache` would
   serve old values; both propagation and clearing are checked, including one
   level of nesting.
@@ -95,8 +106,9 @@ Covered by `tests/covariance/test_adapter.py`.
 | Construction and parameter surface | 4 |
 | `__call__` and parameter mapping | 6 |
 | `manual_inverse` | 5 |
+| `manual_cholesky` | 5 |
 | Parameter-map validation | 3 |
 | Gradients | 6 |
 | Cache control | 5 |
 | Repr | 1 |
-| **Total** | **30** |
+| **Total** | **35** |

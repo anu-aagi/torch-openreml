@@ -104,6 +104,24 @@ inverting the composite densely.
 
 ---
 
+#### M. `manual_cholesky(free_params)`
+
+`Transpose` overrides the raising base by delegating: a Cholesky factor of `V = Aᵀ` exists only when `V` is
+square and symmetric, and the operand's own closed-form factor guarantees this. Its factor `L` satisfies
+`L @ L.T = A`, so `A` is square, symmetric and positive definite, `V = Aᵀ = A`, and `L` is the composite's
+factor. The operand's factor is forwarded through `operands_manual_cholesky`; an operand without a
+closed-form factor raises `NotImplementedError`.
+
+- Agrees with `torch.linalg.cholesky(op(free_params))` and is the operand's own factor by value
+- `L @ L.T == op(free_params)`
+- The composite is never factorised densely: `torch.linalg.cholesky` is not called
+- A nested operand (`Transpose(Transpose(A))`) is handled the same way
+- An operand without a closed-form Cholesky factor raises `NotImplementedError`
+- The argument contract is not bypassed: `None` means the defaults, a dict means the same as the flat
+  tensor, and a non-tensor, a wrong-length vector and a bad dict each raise
+- dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
+  of `torch.linalg.cholesky(op(free_params))`
+
 ## 3. How to Test
 
 ### 3.1 Unit Testing Strategy
@@ -113,6 +131,9 @@ inverting the composite densely.
 - Use a rectangular trainable operand (`LowerTriangularMatrix(3, 2)`) so transposition is observably not a no-op in both value and gradient shape
 - Use a fixed design matrix (`DummyMatrix`) for the rectangular fixed case
 - Follow the suite's dtype/device conventions: input dtype/device resolution, inline `cuda` → `mps` → `pytest.skip`
+- For the `manual_cholesky` tests use a symmetric trainable operand (`AR1Matrix`) so its closed-form factor
+  exists, and a symmetric square operand without a closed-form factor (`EqualEntryMatrix(2)`) to pin the
+  `NotImplementedError` propagation
 
 ### 3.2 Test Structure
 
@@ -474,6 +495,57 @@ class TestTransposeComposition:
         assert torch.allclose(grad_sandwich, grad_propagation)
 ```
 
+The `manual_cholesky` tests are added in `TestTransposeCholesky` (excerpt below), with the remaining methods
+listed after it:
+
+```python
+class TestTransposeCholesky:
+    """Tests for the manual_cholesky override."""
+
+    def test_manual_cholesky_matches_cholesky_of_call(self):
+        op = Transpose(a=AR1Matrix(3))
+        free_params = torch.tensor([0.0, 0.5])
+        assert torch.allclose(
+            op.manual_cholesky(free_params),
+            torch.linalg.cholesky(op(free_params)),
+            atol=1e-6,
+        )
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        calls = []
+
+        def counting_cholesky(x):
+            calls.append(x)
+            raise AssertionError("torch.linalg.cholesky must not be called")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = Transpose(a=AR1Matrix(3))
+        op.manual_cholesky(torch.tensor([0.0, 0.5]))
+        assert calls == []
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        op = Transpose(a=AR1Matrix(2))
+        free_params = torch.tensor([0.5, 0.2], requires_grad=True)
+        op.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        op.reset_intermediates()
+        torch.linalg.cholesky(op(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-6)
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_is_operand_factor`
+- `test_manual_cholesky_reconstruction_with_call`
+- `test_manual_cholesky_nested_operand`
+- `test_manual_cholesky_operand_without_closed_form_raises`
+- `test_manual_cholesky_uses_default_free_params`
+- `test_manual_cholesky_accepts_dict_of_free_params`
+- `test_manual_cholesky_dtype_follows_input`
+- `test_manual_cholesky_gradients_flow_to_free_params`
+- `test_manual_cholesky_validation_is_not_bypassed`
+
 ### 3.3 Test Execution
 
 Do not need to execute.
@@ -491,6 +563,8 @@ Do not need to execute.
 - **The `manual_inverse` override transposes with `.T`, not `.mT`**: the operand's `manual_inverse` returns a 2D matrix, so a plain `.T` is correct; `.mT` (the batched last-two-axes transpose that `manual_grad` needs for its 3D Jacobian) would only be equivalent here by accident of dimensionality and would signal support for a batched operand that this operator does not have. The test pins `.T` by comparing against the operand's own inverse transposed with `.T`.
 - **`manual_inverse` inherits the operand's requirement for a closed form**: the override does no shape check of its own, so an operand that has no `manual_inverse` of its own (`LowerTriangularMatrix(3, 2)`) fails inside the operand's `manual_inverse` with `NotImplementedError`. The test matches `NotImplementedError` only, not the message wording.
 - **The `manual_inverse` path must not go through `__call__`**: a fallback that inverted `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.inv` test is what pins the closed form; it asserts the dense inverse is not called at all.
+- **`manual_cholesky` delegates without a pre-check**: the operand's own closed-form factor is the guarantee, not a pre-check. Because its factor `L` satisfies `L @ L.T = A`, the operand's matrix is square, symmetric and positive definite, so `V = Aᵀ = A` and `L` factors the composite. The override therefore just forwards `operands_manual_cholesky` and returns the operand's factor; a fallback to dense factorisation is pinned by the monkeypatched `torch.linalg.cholesky` test. An operand without a closed-form factor propagates `NotImplementedError` (tested with `EqualEntryMatrix(2)`).
+- **No shape or symmetry guard to test**: because the factor's existence implies the operand is square and symmetric, a non-square or asymmetric operand has no closed-form factor and fails inside the operand's `manual_cholesky` with `NotImplementedError`; there is no `ValueError` path of `Transpose`'s own.
 
 ---
 
@@ -511,4 +585,5 @@ Do not need to execute.
 | Tree integration | 4 |
 | Composition | 2 |
 | `manual_inverse` override | 12 |
-| **Total** | **45** |
+| `manual_cholesky` override | 12 |
+| **Total** | **57** |

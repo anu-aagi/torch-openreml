@@ -12,6 +12,7 @@ from torch_openreml.covariance import (
     DummyMatrix,
     LowerTriangularMatrix,
     AR1Matrix,
+    EqualEntryMatrix,
 )
 from torch_openreml.covariance.matrix import Matrix
 
@@ -164,6 +165,104 @@ class TestTranspose:
     def test_repr(self):
         op = Transpose(a=ScalarMatrix(3))
         assert "Transpose" in repr(op)
+
+
+class TestTransposeCholesky:
+    """Tests for the manual_cholesky override."""
+
+    def test_manual_cholesky_matches_cholesky_of_call(self):
+        op = Transpose(a=AR1Matrix(3))
+        free_params = torch.tensor([0.0, 0.5])
+        assert torch.allclose(
+            op.manual_cholesky(free_params),
+            torch.linalg.cholesky(op(free_params)),
+            atol=1e-6,
+        )
+
+    def test_manual_cholesky_is_operand_factor(self):
+        """For a symmetric operand, A^T = A, so the factor is the operand's."""
+        op = Transpose(a=AR1Matrix(3))
+        free_params = torch.tensor([0.0, 0.5])
+        assert torch.allclose(
+            op.manual_cholesky(free_params),
+            AR1Matrix(3).manual_cholesky(free_params),
+        )
+
+    def test_manual_cholesky_reconstruction_with_call(self):
+        op = Transpose(a=ScalarMatrix(3))
+        free_params = torch.tensor([0.5])
+        factor = op.manual_cholesky(free_params)
+        assert torch.allclose(factor @ factor.T, op(free_params), atol=1e-6)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        calls = []
+
+        def counting_cholesky(x):
+            calls.append(x)
+            raise AssertionError("torch.linalg.cholesky must not be called")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = Transpose(a=AR1Matrix(3))
+        op.manual_cholesky(torch.tensor([0.0, 0.5]))
+        assert calls == []
+
+    def test_manual_cholesky_nested_operand(self):
+        op = Transpose(a=Transpose(a=AR1Matrix(3)))
+        free_params = torch.tensor([0.0, 0.5])
+        assert torch.allclose(
+            op.manual_cholesky(free_params),
+            torch.linalg.cholesky(op(free_params)),
+            atol=1e-6,
+        )
+
+    def test_manual_cholesky_operand_without_closed_form_raises(self):
+        op = Transpose(a=EqualEntryMatrix(2))
+        with pytest.raises(NotImplementedError, match="closed-form Cholesky"):
+            op.manual_cholesky()
+
+    def test_manual_cholesky_uses_default_free_params(self):
+        op = Transpose(a=AR1Matrix(3))
+        assert torch.allclose(op.manual_cholesky(), op.manual_cholesky(op.free_param_defaults))
+
+    def test_manual_cholesky_accepts_dict_of_free_params(self):
+        op = Transpose(a=AR1Matrix(3))
+        free_params = torch.tensor([0.0, 0.5])
+        assert torch.allclose(
+            op.manual_cholesky(op._to_free_param_dict(free_params)),
+            op.manual_cholesky(free_params),
+        )
+
+    def test_manual_cholesky_dtype_follows_input(self):
+        op = Transpose(a=ScalarMatrix(3))
+        free_params = torch.tensor([0.5])
+        assert op.manual_cholesky(free_params).dtype == torch.float32
+        assert op.manual_cholesky(free_params.double()).dtype == torch.float64
+
+    def test_manual_cholesky_gradients_flow_to_free_params(self):
+        op = Transpose(a=AR1Matrix(2))
+        free_params = torch.tensor([0.5, 0.2], requires_grad=True)
+        op.manual_cholesky(free_params).sum().backward()
+        assert free_params.grad is not None
+        assert torch.all(free_params.grad != 0.0)
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        op = Transpose(a=AR1Matrix(2))
+        free_params = torch.tensor([0.5, 0.2], requires_grad=True)
+        op.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        op.reset_intermediates()
+        torch.linalg.cholesky(op(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-6)
+
+    def test_manual_cholesky_validation_is_not_bypassed(self):
+        op = Transpose(a=DiagonalMatrix(3))
+        with pytest.raises(TypeError, match="Torch tensor"):
+            op.manual_cholesky([0.0, 0.5, 1.0])
+        with pytest.raises(ValueError, match="length 3"):
+            op.manual_cholesky(torch.tensor([0.0, 0.5]))
+        with pytest.raises(ValueError, match="Missing free parameters"):
+            op.manual_cholesky({})
 
 
 class TestTransposeGrad:
