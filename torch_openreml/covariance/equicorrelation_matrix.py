@@ -143,6 +143,60 @@ class EquicorrelationMatrix(Matrix):
 
         return cache["i_n"] / (1 - rho) - rho / ((1 - rho) * (1 + (n - 1) * rho)) * cache["j_n"]
 
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the Cholesky factor of the matrix from its closed form.
+
+        The matrix is
+        :math:`\\symbf{V} = (1 - \\rho)\\symbf{I}_n + \\rho\\symbf{J}_n`, and
+        its factor has a closed form for every
+        :math:`\\rho > -1 / (n - 1)`. With :math:`j = 1, \\ldots, n`,
+
+        .. math::
+
+            d_j^2 = \\frac{(1 - \\rho)(1 + (j - 1)\\rho)}{1 + (j - 2)\\rho},
+            \\qquad c_j = \\frac{\\rho - 1 + d_j^2}{d_j},
+
+        the factor is :math:`L_{jj} = d_j` and :math:`L_{ij} = c_j` for
+        :math:`i > j`, with zeros above the diagonal. Every denominator is
+        positive on the admissible range, so the factor is real and its
+        diagonal is positive.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Returns:
+            torch.Tensor: The ``n x n`` lower-triangular Cholesky factor of
+            the constructed matrix.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import EquicorrelationMatrix
+
+            mat = EquicorrelationMatrix(3)
+            free_params = torch.tensor([0.5])
+            mat.manual_cholesky(free_params)
+        """
+        cache = self._get_or_build_intermediates(free_params)
+        rho = cache["rho"]
+        n = self.shape[0]
+        device = rho.device
+        dtype = rho.dtype
+
+        j = torch.arange(1, n + 1, device=device, dtype=dtype)
+        d2 = (1 - rho) * (1 + (j - 1) * rho) / (1 + (j - 2) * rho)
+        d = torch.sqrt(d2)
+        c = (rho - 1 + d2) / d
+
+        lower = c.unsqueeze(0).expand(n, n).tril(diagonal=-1)
+
+        return lower + torch.diag(d)
+
     def manual_grad(self, free_params=None):
         """
         Compute the Jacobian of :meth:`__call__` with respect to trainable
