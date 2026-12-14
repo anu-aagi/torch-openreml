@@ -146,6 +146,62 @@ class AR1Matrix(Matrix):
 
         return v / (sigma2 * (1 - rho ** 2))
 
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the Cholesky factor of the matrix from its closed form.
+
+        Writing :math:`\\symbf{V} = \\symbf{L}\\symbf{L}^\\top`, the factor is
+        densely filled below the diagonal but has a single closed form. With
+        :math:`\\sigma = \\sqrt{\\sigma^2}`, the first column is
+        :math:`L_{i0} = \\sigma \\rho^{i}`, the interior of the diagonal is
+        :math:`L_{ii} = \\sigma \\sqrt{1 - \\rho^2}` for :math:`i \\ge 1`, and
+        the sub-diagonals are
+        :math:`L_{ij} = \\sigma \\rho^{i - j} \\sqrt{1 - \\rho^2}` for
+        :math:`2 \\le j < i`. Equivalently,
+
+        .. math::
+
+            \\symbf{L} = \\sigma \\, \\mathrm{tril}(\\rho^{|i - j|}) \\, \\symbf{S}
+
+        where :math:`\\symbf{S}` is diagonal with a unit first entry and
+        :math:`\\sqrt{1 - \\rho^2}` elsewhere, so the factor is assembled from
+        the cached ``rho_power`` with no new intermediate.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Returns:
+            torch.Tensor: The ``n x n`` lower-triangular Cholesky factor of
+            the constructed matrix.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import AR1Matrix
+
+            mat = AR1Matrix(4)
+            free_params = torch.tensor([0.5, 1.0])
+            mat.manual_cholesky(free_params)
+        """
+        cache = self._get_or_build_intermediates(free_params)
+        sigma2 = cache["sigma2"]
+        rho = cache["rho"]
+        n = self.shape[0]
+        device = sigma2.device
+        dtype = sigma2.dtype
+
+        sqrt_one_minus_rho2 = torch.sqrt(1 - rho ** 2)
+        col_scale = torch.cat([
+            torch.ones(1, device=device, dtype=dtype),
+            sqrt_one_minus_rho2.expand(n - 1)
+        ])
+
+        return torch.sqrt(sigma2) * torch.tril(cache["rho_power"]) * col_scale
+
     def manual_grad(self, free_params=None):
         """
         Compute the Jacobian of :meth:`__call__` with respect to trainable
