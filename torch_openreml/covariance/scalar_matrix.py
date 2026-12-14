@@ -115,6 +115,45 @@ class ScalarMatrix(Matrix):
 
         return i_n / sigma2
 
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the Cholesky factor of the matrix from its closed form.
+
+        The matrix is :math:`\\symbf{V} = \\sigma^2 \\symbf{I}_n`, so its
+        Cholesky factor is
+        :math:`\\symbf{L} = \\sigma \\symbf{I}_n` with
+        :math:`\\sigma = \\sqrt{\\sigma^2}`. Note that the parameter is a
+        variance, so the factor carries its square root, not the parameter
+        itself.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Returns:
+            torch.Tensor: The ``n x n`` lower-triangular Cholesky factor of
+            the constructed matrix.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import ScalarMatrix
+
+            mat = ScalarMatrix(3)
+            free_params = torch.tensor([0.5])
+            mat.manual_cholesky(free_params)
+        """
+        sigma2 = self.build_params(free_params)
+        device = sigma2.device
+        dtype = sigma2.dtype
+
+        i_n = torch.eye(self.shape[0], device=device, dtype=dtype)
+
+        return torch.sqrt(sigma2) * i_n
+
     def manual_grad(self, free_params=None):
         """
         Compute the Jacobian of :meth:`__call__` with respect to trainable
