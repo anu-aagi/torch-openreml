@@ -116,6 +116,59 @@ class Transpose(Operator):
 
         return inverses[0].T
 
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the lower-triangular Cholesky factor of the composite matrix
+        from the operand's closed form.
+
+        The composite is :math:`\\symbf{V} = \\symbf{A}^\\top`. A Cholesky
+        factor requires the composite to be square and symmetric, so the
+        operand's own closed-form factor must exist: the factor
+        :math:`\\symbf{L}` of the operand satisfies
+        :math:`\\symbf{L}\\symbf{L}^\\top = \\symbf{A}`, which makes
+        :math:`\\symbf{A}` square, symmetric and positive definite, so
+        :math:`\\symbf{V} = \\symbf{A}^\\top = \\symbf{A}` and
+        :math:`\\symbf{L}` is the composite's factor. The factor is the
+        operand's own
+        :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky`,
+        forwarded through
+        :meth:`~torch_openreml.covariance.operator.Operator.operands_manual_cholesky`,
+        and is never factorised densely.
+
+        .. warning::
+
+            The operand must have a closed-form Cholesky factor (so its matrix
+            is square, symmetric and positive definite), otherwise the
+            composite has no Cholesky factor and raises.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Raises:
+            NotImplementedError: If the operand has no closed-form Cholesky
+                factor.
+
+        Returns:
+            torch.Tensor: The ``n x n`` lower-triangular factor of the
+            composite matrix.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import AR1Matrix, Transpose
+
+            op = Transpose(a=AR1Matrix(3))
+            free_params = torch.tensor([0.0, 0.5])
+            op.manual_cholesky(free_params)
+        """
+        factors = self.operands_manual_cholesky(free_params)
+
+        return factors[0]
+
     def manual_grad(self, free_params=None):
         """
         Compute the Jacobian of :meth:`__call__` with respect to trainable
