@@ -200,7 +200,9 @@ class TestKroneckerProduct:
         assert torch.allclose(factor @ factor.T, op(free_params), atol=1e-6)
 
     def test_manual_cholesky_with_tensor_operand(self):
-        op = KroneckerProduct(a=ScalarMatrix(2), b=torch.eye(2) * 2.0)
+        # A 1x1 fixed factor is contiguous, so this exercises the fixed-tensor
+        # branch without tripping the torch.kron non-contiguous-input bug.
+        op = KroneckerProduct(a=torch.tensor([[2.0]]), b=ScalarMatrix(2))
         free_params = torch.tensor([0.5])
         assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
 

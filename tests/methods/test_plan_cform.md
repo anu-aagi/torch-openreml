@@ -60,11 +60,15 @@ covered as a regression and there are no xfails.
   (`atol=1e-5`), since the marginal path jitters a composite `V` by `1e-6 I`
 - `loglik_from_tensors` accepts a supplied `r_inv`, a supplied `g_inv`, and
   both, and each variant reproduces the computed-inverse value to roundoff
+- `loglik_from_tensors` accepts supplied `g_chol`/`r_chol` factors and
+  reproduces the computed-factor value to roundoff
+- Supplying both a factor and its inverse avoids dense Cholesky factorisation
+  of `R` and `G`; only the `C` factorisation remains
 - Mismatched row counts between `x`, `y`, `z` and `r` raise `RuntimeError`
   from the linear algebra
 - A non-positive-definite `r` raises `RuntimeError` from the Cholesky
-  factorisation even when `r_inv` is supplied (the log-determinant path
-  always factorises `R`)
+  factorisation when no `r_chol` is supplied (including when only `r_inv` is
+  supplied, because the log-determinant path still factorises `R`)
 
 #### C. Score Vector and AI Matrix
 
@@ -102,24 +106,37 @@ covered as a regression and there are no xfails.
 - `c11` equals `(X'V^{-1}X)^{-1}` to roundoff
 - `c12 == c21.T` exactly
 - Supplying `g_inv`/`r_inv` reproduces the computed-inverse blocks
-- When `R` has no closed-form inverse (`SimpleMatrix` residual), `R` is
-  jittered by `1e-6 I` and the blocks match an explicit inverse built from the
-  jittered `R`; `G` follows the Cholesky path without jitter
+- Supplying `g_chol`/`r_chol` (without inverses) reproduces the
+  computed-inverse blocks
+- When `R` has neither a closed-form inverse nor a closed-form Cholesky
+  factor (`SimpleMatrix` residual), `R` is jittered by `1e-6 I` and the blocks
+  match an explicit inverse built from the jittered `R`; `G` follows the
+  Cholesky path without jitter
+- When `R.manual_inverse` is missing but `R.manual_cholesky` is available, the
+  factor is used for the inverse and `R` is not jittered
 - The block dtype follows `free_params` (float32 parameters give float32
   blocks through a `DummyMatrix` design)
 
 #### E. `preprocess_input` Contract
 
 - With `grad=True` the returned dict has exactly
-  `x, y, z, g, r, g_inv, r_inv, dz, dg, dr`
-- With `grad=False` it has exactly `x, y, z, g, r, g_inv, r_inv`
+  `x, y, z, g, r, g_inv, r_inv, g_chol, r_chol, dz, dg, dr`
+- With `grad=False` it has exactly
+  `x, y, z, g, r, g_inv, r_inv, g_chol, r_chol`
 - For the fixed-design tiny model the derivative shapes are
   `dz=(0, n, q)`, `dg=(kg, q, q)`, `dr=(kr, n, n)`
 - For a parameterised design the `dz` block is `(2, n, q)`
 - `x` and `y` are cast to `free_params`' dtype (and device)
-- `r_inv` is `None` and `r` is jittered exactly when `R.manual_inverse` raises
-  `NotImplementedError`; when a closed-form inverse exists, `r` is untouched
-  and `r_inv` is populated
+- `r_inv` is `None` and `r` is jittered exactly when both
+  `R.manual_inverse` and `R.manual_cholesky` raise `NotImplementedError`; when
+  a closed-form inverse exists, `r` is untouched and `r_inv` and `r_chol` are
+  populated
+- The exposed `g_chol`/`r_chol` equal `manual_cholesky` exactly
+- When `R.manual_inverse` is missing but `R.manual_cholesky` is available,
+  `r_inv` is `None`, `r` is untouched, and the log-likelihood and score/AI
+  still match the reference via the factor
+- `require_loglik=False` does not request closed-form Cholesky factors when
+  the inverses are available
 - A `G` without a closed-form inverse yields `g_inv=None` while `g` is the
   untransformed covariance
 - `z`, `g` and `r` are sliced from `free_params` in `[Z, G, R]` order
@@ -201,14 +218,21 @@ conda run -n torch-openreml python -m pytest tests/methods/test_cform.py
 ## 4. Key Risks / Notes
 
 - **The residual jitter is not uniform across derivative blocks.** When `R`
-  has no closed-form inverse, `preprocess_input` adds `1e-6 I` to `R` but
-  leaves `G` to the Cholesky path. The jitter test therefore builds its
-  expected `C` from exactly `r + 1e-6 I` and asserts that `g` is unchanged;
-  a future change to jitter both, or neither, surfaces here.
-- **A supplied `r_inv` does not skip the `R` factorisation.** `loglik` and the
-  AI path still call `torch.linalg.cholesky(r)` to obtain `logdet R`, so a
-  non-positive-definite `R` fails even when `r_inv` is passed. This is pinned
-  by `test_rejects_non_positive_definite_residual`.
+  has neither a closed-form inverse nor a closed-form Cholesky factor,
+  `preprocess_input` adds `1e-6 I` to `R` but leaves `G` to the Cholesky
+  path. The jitter test therefore builds its expected `C` from exactly
+  `r + 1e-6 I` and asserts that `g` is unchanged; a future change to jitter
+  both, or neither, surfaces here.
+- **A supplied `r_inv` alone does not skip the `R` factorisation.** `loglik`
+  and the AI path still need `logdet R` and call `torch.linalg.cholesky(r)`
+  unless `r_chol` is supplied, so a non-positive-definite `R` fails even when
+  `r_inv` is passed. This is pinned by
+  `test_rejects_non_positive_definite_residual_with_supplied_inverse`.
+- **Closed-form Cholesky factors replace dense factorisation only where the
+  factor is actually needed.** `manual_cholesky` is queried for the
+  log-determinant and as the inverse fallback; `require_loglik=False` with
+  supplied inverses skips it, and supplied factors avoid factorising `R` and
+  `G` in the tensor kernels.
 - **Fixed-tensor designs follow the free parameters.** `x`, `y` and a plain
   tensor `Z` are all cast to `free_params`' dtype and device in
   `preprocess_input`; a `Matrix` design already followed through its
@@ -245,12 +269,12 @@ conda run -n torch-openreml python -m pytest tests/methods/test_cform.py
 | Category | Tests |
 |---|---|
 | Construction, statelessness and eligibility | 12 |
-| Restricted log-likelihood | 8 |
+| Restricted log-likelihood | 11 |
 | Score vector and AI matrix | 14 |
-| Inverse coefficient blocks | 7 |
-| `preprocess_input` | 9 |
+| Inverse coefficient blocks | 9 |
+| `preprocess_input` | 12 |
 | dtype and device | 6 |
 | John's alpha realistic case | 5 |
-| **Total** | **61** |
+| **Total** | **69** |
 
-All **61 collected tests pass**; there are no xfails.
+All **69 collected tests pass**; there are no xfails.

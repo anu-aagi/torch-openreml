@@ -242,6 +242,71 @@ class TestCFormLoglik:
         )
         torch.testing.assert_close(actual, expected, rtol=0.0, atol=1e-12)
 
+    def test_supplied_cholesky_factors_match_computed_factors(self):
+        model, y, x, free = _tiny_model()
+        z = model.Z
+        g = model.G(free[:1])
+        r = model.R(free[1:])
+        expected = CForm().loglik_from_tensors(x, y, z, g, r)
+        actual = CForm().loglik_from_tensors(
+            x,
+            y,
+            z,
+            g,
+            r,
+            g_chol=torch.linalg.cholesky(g),
+            r_chol=torch.linalg.cholesky(r),
+        )
+        torch.testing.assert_close(actual, expected, rtol=0.0, atol=1e-12)
+
+    def test_supplied_factors_skip_dense_factorisation(self, monkeypatch):
+        torch.manual_seed(0)
+        n, p, q = 5, 2, 2
+        x = torch.randn(n, p, dtype=DTYPE)
+        z = torch.randn(n, q, dtype=DTYPE)
+        y = torch.randn(n, dtype=DTYPE)
+        a = torch.randn(q, q, dtype=DTYPE)
+        g = a @ a.T + torch.eye(q, dtype=DTYPE)
+        b = torch.randn(n, n, dtype=DTYPE)
+        r = b @ b.T + torch.eye(n, dtype=DTYPE)
+        g_chol = torch.linalg.cholesky(g)
+        r_chol = torch.linalg.cholesky(r)
+        g_inv = torch.cholesky_inverse(g_chol)
+        r_inv = torch.cholesky_inverse(r_chol)
+
+        original = torch.linalg.cholesky
+        shapes = []
+
+        def spy(tensor, *args, **kwargs):
+            shapes.append(tuple(tensor.shape))
+            return original(tensor, *args, **kwargs)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", spy)
+
+        CForm().loglik_from_tensors(
+            x, y, z, g, r, g_inv=g_inv, r_inv=r_inv, g_chol=g_chol, r_chol=r_chol
+        )
+        dz = z.new_zeros((0, n, q))
+        dg = g.new_zeros((1, q, q))
+        dr = r.new_zeros((1, n, n))
+        CForm().ai_step_from_tensors(
+            x,
+            y,
+            z,
+            g,
+            r,
+            dz,
+            dg,
+            dr,
+            g_inv=g_inv,
+            r_inv=r_inv,
+            require_loglik=True,
+            g_chol=g_chol,
+            r_chol=r_chol,
+        )
+
+        assert shapes == [(p + q, p + q), (p + q, p + q)]
+
     def test_rejects_mismatched_design_rows(self):
         model, y, x, free = _tiny_model()
         bad_z = torch.zeros(3, 2, dtype=DTYPE)
@@ -257,6 +322,16 @@ class TestCFormLoglik:
         r = -torch.eye(4, dtype=DTYPE)
         with pytest.raises(RuntimeError):
             CForm().loglik_from_tensors(x, y, z, g, r)
+
+    def test_rejects_non_positive_definite_residual_with_supplied_inverse(self):
+        model, y, x, free = _tiny_model()
+        z = model.Z
+        g = model.G(free[:1])
+        r = -torch.eye(4, dtype=DTYPE)
+        with pytest.raises(RuntimeError):
+            CForm().loglik_from_tensors(
+                x, y, z, g, r, g_inv=torch.linalg.inv(g), r_inv=torch.linalg.inv(r)
+            )
 
 
 class TestCFormScoreAndInformation:
@@ -438,6 +513,40 @@ class TestCFormInverseBlocks:
         for got, want in zip(actual, expected):
             torch.testing.assert_close(got, want, rtol=0.0, atol=1e-12)
 
+    def test_supplied_cholesky_factors_match_computed_inverses(self):
+        model, y, x, free = _tiny_model()
+        z = model.Z
+        g = model.G(free[:1])
+        r = model.R(free[1:])
+        expected = CForm().c_inverse_blocks_from_tensors(x, z, g, r)
+        actual = CForm().c_inverse_blocks_from_tensors(
+            x,
+            z,
+            g,
+            r,
+            g_chol=torch.linalg.cholesky(g),
+            r_chol=torch.linalg.cholesky(r),
+        )
+        for got, want in zip(actual, expected):
+            torch.testing.assert_close(got, want, rtol=0.0, atol=1e-12)
+
+    def test_manual_cholesky_avoids_jitter_when_inverse_missing(self, monkeypatch):
+        model, y, x, free = _tiny_model()
+
+        def missing(self, free_params=None):
+            raise NotImplementedError
+
+        monkeypatch.setattr(ScalarMatrix, "manual_inverse", missing)
+        z = model.Z
+        g = model.G(free[:1])
+        r = model.R(free[1:])
+        expected = _explicit_c_inverse(x, z, g, r)
+        c11, c12, c21, c22 = CForm().c_inverse_blocks(model, x, free)
+        actual = torch.cat(
+            [torch.cat([c11, c12], dim=1), torch.cat([c21, c22], dim=1)], dim=0
+        )
+        torch.testing.assert_close(actual, expected, rtol=0.0, atol=1e-12)
+
     def test_jitter_applied_when_residual_has_no_closed_form_inverse(self):
         def r_call(params):
             return torch.eye(4, dtype=params.dtype, device=params.device) * torch.exp(
@@ -470,12 +579,12 @@ class TestCFormPreprocessInput:
     def test_keys_with_grad(self):
         model, y, x, free = _tiny_model()
         data = CForm().preprocess_input(model, y, x, free)
-        assert set(data) == {"x", "y", "z", "g", "r", "g_inv", "r_inv", "dz", "dg", "dr"}
+        assert set(data) == {"x", "y", "z", "g", "r", "g_inv", "r_inv", "g_chol", "r_chol", "dz", "dg", "dr"}
 
     def test_keys_without_grad(self):
         model, y, x, free = _tiny_model()
         data = CForm().preprocess_input(model, y, x, free, grad=False)
-        assert set(data) == {"x", "y", "z", "g", "r", "g_inv", "r_inv"}
+        assert set(data) == {"x", "y", "z", "g", "r", "g_inv", "r_inv", "g_chol", "r_chol"}
 
     def test_derivative_shapes_for_tiny_model(self):
         model, y, x, free = _tiny_model()
@@ -500,7 +609,7 @@ class TestCFormPreprocessInput:
         assert data["y"].dtype == torch.float32
         assert data["x"].dtype == torch.float32
 
-    def test_jitters_residual_only_when_inverse_missing(self):
+    def test_jitters_residual_only_when_inverse_and_cholesky_missing(self):
         def r_call(params):
             return torch.eye(4, dtype=params.dtype, device=params.device) * torch.exp(
                 2.0 * params[0]
@@ -512,6 +621,7 @@ class TestCFormPreprocessInput:
         _, y, x, _ = _tiny_model()
         data = CForm().preprocess_input(model, y, x, free)
         assert data["r_inv"] is None
+        assert data["r_chol"] is None
         expected = model.R(free[1:]) + 1e-6 * torch.eye(4, dtype=DTYPE)
         torch.testing.assert_close(data["r"], expected, rtol=0.0, atol=0.0)
         torch.testing.assert_close(data["g"], model.G(free[:1]), rtol=0.0, atol=0.0)
@@ -521,6 +631,69 @@ class TestCFormPreprocessInput:
         data = CForm().preprocess_input(model, y, x, free)
         assert data["r_inv"] is not None
         torch.testing.assert_close(data["r"], model.R(free[1:]), rtol=0.0, atol=0.0)
+
+    def test_exposes_closed_form_cholesky_factors(self):
+        model, y, x, free = _tiny_model()
+        data = CForm().preprocess_input(model, y, x, free)
+        torch.testing.assert_close(
+            data["g_chol"],
+            model.G.manual_cholesky(free[:1]),
+            rtol=0.0,
+            atol=0.0,
+        )
+        torch.testing.assert_close(
+            data["r_chol"],
+            model.R.manual_cholesky(free[1:]),
+            rtol=0.0,
+            atol=0.0,
+        )
+
+    def test_require_loglik_false_skips_cholesky_when_inverse_available(self, monkeypatch):
+        model, y, x, free = _tiny_model()
+
+        def fail(self, free_params=None):
+            raise AssertionError("manual_cholesky should not be requested")
+
+        monkeypatch.setattr(ScalarMatrix, "manual_cholesky", fail)
+        data = CForm().preprocess_input(
+            model, y, x, free, require_loglik=False
+        )
+        assert data["g_chol"] is None
+        assert data["r_chol"] is None
+        score, ai, loglik = CForm().ai_step(
+            model, y, x, free, require_loglik=False
+        )
+        assert torch.isnan(torch.as_tensor(loglik))
+        assert score.shape == (2,)
+        assert ai.shape == (2, 2)
+
+    def test_uses_manual_cholesky_when_manual_inverse_missing(self, monkeypatch):
+        model, y, x, free = _tiny_model()
+
+        def missing(self, free_params=None):
+            raise NotImplementedError
+
+        monkeypatch.setattr(ScalarMatrix, "manual_inverse", missing)
+        data = CForm().preprocess_input(model, y, x, free)
+        assert data["g_inv"] is None
+        assert data["r_inv"] is None
+        assert data["g_chol"] is not None
+        assert data["r_chol"] is not None
+        torch.testing.assert_close(data["r"], model.R(free[1:]), rtol=0.0, atol=0.0)
+
+        expected = _reference_c_form_loglik(
+            x, y, model.Z, model.G(free[:1]), model.R(free[1:])
+        )
+        torch.testing.assert_close(
+            CForm().loglik(model, y, x, free), expected, rtol=0.0, atol=1e-12
+        )
+        dv = model.V.grad(free)[0]
+        expected_score, expected_ai, _ = _reference_reml(
+            x, y, model.V(free), dv
+        )
+        score, ai, _ = CForm().ai_step(model, y, x, free)
+        torch.testing.assert_close(score, expected_score, rtol=0.0, atol=1e-12)
+        torch.testing.assert_close(ai, expected_ai, rtol=0.0, atol=1e-12)
 
     def test_missing_random_effect_inverse_yields_none(self):
         def g_call(params):
