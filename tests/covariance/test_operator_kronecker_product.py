@@ -1,7 +1,7 @@
 import torch
 import math
 import pytest
-from torch_openreml.covariance import KroneckerProduct, ScalarMatrix, DiagonalMatrix, IdentityMatrix
+from torch_openreml.covariance import KroneckerProduct, ScalarMatrix, DiagonalMatrix, IdentityMatrix, Sum
 from torch_openreml.covariance.matrix import Matrix
 
 
@@ -181,6 +181,91 @@ class TestKroneckerProduct:
             op.manual_inverse(torch.tensor([0.5]))
         with pytest.raises(ValueError, match="Missing free parameters"):
             op.manual_inverse({})
+
+    def test_manual_cholesky_matches_linalg(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_kron_of_operand_factors(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0])
+        expected = torch.kron(ScalarMatrix(2).manual_cholesky(free_params[:1]), DiagonalMatrix(2).manual_cholesky(free_params[1:]))
+        assert torch.allclose(op.manual_cholesky(free_params), expected)
+
+    def test_manual_cholesky_reconstruction_with_call(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0])
+        factor = op.manual_cholesky(free_params)
+        assert torch.allclose(factor @ factor.T, op(free_params), atol=1e-6)
+
+    def test_manual_cholesky_with_tensor_operand(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=torch.eye(2) * 2.0)
+        free_params = torch.tensor([0.5])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        calls = []
+        real_cholesky = torch.linalg.cholesky
+
+        def counting_cholesky(a):
+            calls.append(a)
+            return real_cholesky(a)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        op.manual_cholesky(torch.tensor([0.5, 0.0, 1.0]))
+        assert calls == []
+
+    def test_manual_cholesky_rectangular_operand_raises(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=torch.ones(2, 3))
+        with pytest.raises(RuntimeError):
+            op.manual_cholesky(torch.tensor([0.5]))
+
+    def test_manual_cholesky_unstructured_operand_raises(self):
+        op = KroneckerProduct(a=Sum(ScalarMatrix(2), ScalarMatrix(2)), b=ScalarMatrix(2))
+        with pytest.raises(NotImplementedError, match="closed-form Cholesky factor"):
+            op.manual_cholesky(torch.tensor([0.0, 0.0, 0.0]))
+
+    def test_manual_cholesky_uses_default_free_params(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        assert torch.allclose(op.manual_cholesky(), op.manual_cholesky(op.free_param_defaults))
+
+    def test_manual_cholesky_accepts_dict_of_free_params(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0])
+        assert torch.allclose(op.manual_cholesky(op._to_free_param_dict(free_params)), op.manual_cholesky(free_params))
+
+    def test_manual_cholesky_dtype_follows_input(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0])
+        assert op.manual_cholesky(free_params).dtype == torch.float32
+        assert op.manual_cholesky(free_params.double()).dtype == torch.float64
+
+    def test_manual_cholesky_gradients_flow_to_free_params(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0], requires_grad=True)
+        op.manual_cholesky(free_params).sum().backward()
+        assert free_params.grad is not None
+        assert torch.all(free_params.grad != 0.0)
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0], requires_grad=True)
+        op.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        torch.linalg.cholesky(op(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-6)
+
+    def test_manual_cholesky_validation_is_not_bypassed(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        with pytest.raises(TypeError, match="Torch tensor"):
+            op.manual_cholesky([0.5, 0.0, 1.0])
+        with pytest.raises(ValueError, match="length 3"):
+            op.manual_cholesky(torch.tensor([0.5]))
+        with pytest.raises(ValueError, match="Missing free parameters"):
+            op.manual_cholesky({})
 
     def test_repr(self):
         op = KroneckerProduct(a=ScalarMatrix(2), b=ScalarMatrix(3))

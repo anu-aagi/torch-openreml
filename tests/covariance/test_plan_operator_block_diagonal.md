@@ -91,6 +91,24 @@ inverting the whole composite densely.
 - dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
   of `torch.linalg.inv(op(free_params))`
 
+#### J. `manual_cholesky(free_params)`
+
+`BlockDiagonal` overrides the raising base with the closed form `L = blockdiag(L₀, L₁, …)`: each operand
+is factored through its own path and the results are placed back on the diagonal, instead of factorising
+the whole composite densely. This is the factorisation sibling of `manual_inverse`.
+
+- Agrees with `torch.linalg.cholesky(op(free_params))` and satisfies `L @ L.T == op(free_params)`
+- Is exactly `torch.block_diag` of the operand factors, in operand order
+- The off-block entries are exactly zero
+- Three operands and a nested operand (`BlockDiagonal` inside `BlockDiagonal`) are handled the same way
+- A fixed tensor operand is factorised directly
+- The composite is never factorised densely: `torch.linalg.cholesky` is not called
+- A rectangular operand raises (`RuntimeError` from the operand's own factor)
+- The argument contract is not bypassed: `None` means the defaults, a dict means the same as the flat
+  tensor, and a non-tensor, a wrong-length vector and a bad dict each raise
+- dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
+  of `torch.linalg.cholesky(op(free_params))`
+
 ---
 
 ## 3. How to Test
@@ -332,6 +350,60 @@ class TestBlockDiagonal:
         assert "BlockDiagonal" in r
 ```
 
+The class added for the closed-form factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestBlockDiagonal:
+    """Tests for the BlockDiagonal operator."""
+
+    def test_manual_cholesky_matches_linalg(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_block_diagonal_of_operand_factors(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0])
+        expected = torch.block_diag(ScalarMatrix(2).manual_cholesky(free_params[:1]), DiagonalMatrix(3).manual_cholesky(free_params[1:]))
+        assert torch.allclose(op.manual_cholesky(free_params), expected)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        calls = []
+        real_cholesky = torch.linalg.cholesky
+
+        def counting_cholesky(a):
+            calls.append(a)
+            return real_cholesky(a)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        op.manual_cholesky(torch.tensor([0.5, 0.0, 0.5, 1.0]))
+        assert calls == []
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0], requires_grad=True)
+        op.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        torch.linalg.cholesky(op(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-6)
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_reconstruction_with_call`
+- `test_manual_cholesky_off_block_entries_zero`
+- `test_manual_cholesky_three_operands`
+- `test_manual_cholesky_nested_operand`
+- `test_manual_cholesky_with_tensor_operand`
+- `test_manual_cholesky_rectangular_operand_raises`
+- `test_manual_cholesky_uses_default_free_params`
+- `test_manual_cholesky_accepts_dict_of_free_params`
+- `test_manual_cholesky_dtype_follows_input`
+- `test_manual_cholesky_gradients_flow_to_free_params`
+- `test_manual_cholesky_validation_is_not_bypassed`
+
 ### 3.3 Test Execution
 
 Do not need to execute.
@@ -346,6 +418,8 @@ Do not need to execute.
 - **Offset calculation**: `v_groups` is computed in `build_operands` (which evaluates operands), then offsets are computed by iterating over the result shapes. The offsets might be recomputed each time `_get_or_build_intermediates` is called — but they're cached after first computation.
 - **`manual_inverse` requires square blocks, unlike the forward pass**: the forward pass tracks `row_offsets` and `col_offsets` separately and happily assembles non-square blocks, but a block diagonal matrix has an inverse only when every block is square (and invertible). The override does no shape check of its own, so `BlockDiagonal(ScalarMatrix(2), torch.ones(2, 3))` fails inside the rectangular block's own inverse with `RuntimeError: linalg.inv: A must be batches of square matrices...`. The test matches `RuntimeError` only, not the message wording, so it does not pin torch's exact phrasing.
 - **The `manual_inverse` path must not go through `__call__`**: a fallback that inverted `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.inv` test is what pins the closed form; it asserts the dense inverse is not called at all. This matters more here than for the other operators, since the whole point of the block-diagonal form is to trade one `n³` inversion for a sum of `n_i³` ones.
+- **`manual_cholesky` requires square positive-definite blocks, unlike the forward pass**: the forward pass assembles non-square blocks happily, but a Cholesky factor exists only when every block is square and positive definite. The override does no shape check of its own, so `BlockDiagonal(ScalarMatrix(2), torch.ones(2, 3))` fails inside the rectangular block's own factor with `RuntimeError: linalg.cholesky: ... must be batches of square matrices...`. The test matches `RuntimeError` only, not the message wording, so it does not pin torch's exact phrasing.
+- **The `manual_cholesky` path must not go through `__call__`**: a fallback that factorised `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.cholesky` test is what pins the closed form; it asserts the dense factor is not called at all. A factor assembled from the operands is the whole point of the block-diagonal form: one `n³` factorisation becomes a sum of `n_i³` ones.
 - **Block order in the inverse follows `operands` iteration order**, the same order the forward pass and `manual_grad` use. The reverse-ordered comparison is implicitly covered by the operand-inverse test, which builds `torch.block_diag` from the operands in declaration order; a future change to operand ordering would break the forward pass first, so no separate ordering test is written.
 
 ---
@@ -364,4 +438,5 @@ Do not need to execute.
 | Intermediate caching | 1 |
 | repr | 1 |
 | `manual_inverse` override | 15 |
-| **Total** | **30** |
+| `manual_cholesky` override | 15 |
+| **Total** | **45** |

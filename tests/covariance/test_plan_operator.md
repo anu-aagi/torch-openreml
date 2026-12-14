@@ -200,6 +200,28 @@ instead.
   parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each
   raise
 
+#### L-bis. `operands_manual_cholesky` Method
+
+The factorisation sibling of `operands_manual_inverse`: it splits `free_params` into per-operand slices and
+factors each operand. A `Matrix` operand is factored through its own `manual_cholesky`, so an analytic
+factor — or a nested operator's structured factor — replaces a dense factorisation of that operand; a
+fixed `torch.Tensor` operand is cast to the resolved dtype and device and factorised directly. Because
+`manual_cholesky` is opt-in and the base class raises, an operand with no closed form makes the whole
+helper raise `NotImplementedError` rather than silently falling back to a dense factorisation.
+
+The load-bearing design constraint is again that no operand value is built here, and squareness or
+positive-definiteness is likewise not checked: an operand that cannot be factored raises from its own
+`manual_cholesky`, and each operator that relies on the closed form documents the precondition in its
+docstring instead.
+
+- Returns one factor per operand, in `operands` order
+- A `Matrix` operand's own `manual_cholesky` is called, and its `__call__` is never called
+- An operand with no closed form raises `NotImplementedError`, propagated unchanged from the operand
+- A fixed tensor operand is factorised directly, following the resolved dtype and device
+- The argument contract is the one `operands_grad` promises: `None` means the defaults, a dict of free
+  parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each
+  raise
+
 ---
 
 ## 3. How to Test
@@ -661,6 +683,49 @@ class TestOperatorGradTree:
         assert joined == op.free_param_names
 ```
 
+The class added for the closed-form factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestOperatorOperandsCholesky:
+    """Tests for operands_manual_cholesky."""
+
+    def test_returns_per_operand_factors(self):
+        op = Sum(a=ScalarMatrix(3), b=ScalarMatrix(3))
+        factors = op.operands_manual_cholesky(torch.tensor([0.0, 0.5]))
+        assert len(factors) == 2
+        assert torch.allclose(factors[0], torch.linalg.cholesky(op.operands["a"](torch.tensor([0.0]))))
+        assert torch.allclose(factors[1], torch.linalg.cholesky(op.operands["b"](torch.tensor([0.5]))))
+
+    def test_uses_operand_own_factor(self):
+        stub = StubMatrix()
+        op = Sum(a=stub, b=ScalarMatrix(2))
+        factors = op.operands_manual_cholesky(torch.tensor([0.5]))
+        assert stub.manual_cholesky_count == 1
+        assert torch.allclose(factors[0], torch.tensor([[2.0, 0.0], [1.0, 3.0]]))
+
+    def test_raises_when_operand_has_no_closed_form(self):
+        op = Sum(a=Sum(ScalarMatrix(2), ScalarMatrix(2)), b=ScalarMatrix(2))
+        with pytest.raises(NotImplementedError, match="closed-form Cholesky factor"):
+            op.operands_manual_cholesky(torch.tensor([0.0, 0.5, 0.0]))
+
+    def test_does_not_build_matrix_operands(self):
+        stub = StubMatrix()
+        op = Sum(a=stub, b=ScalarMatrix(2))
+        op.operands_manual_cholesky(torch.tensor([0.5]))
+        assert stub.call_count == 0
+```
+
+The remaining tests in the class are:
+
+- `test_tensor_operand_factorised_directly`
+- `test_tensor_operand_follows_input_dtype`
+- `test_uses_default_free_params`
+- `test_accepts_dict_of_free_params`
+- `test_validation_is_not_bypassed`
+
+`StubMatrix` gained a `manual_cholesky` returning a sentinel and a `manual_cholesky_count` counter, so the
+routing and the absence of a build are observable for this helper too.
+
 ### 3.3 Test Execution
 
 Do not need to execute.
@@ -669,7 +734,7 @@ Do not need to execute.
 
 ## 4. Key Risks / Notes
 
-- **Operand iteration order**: Python dict preserves insertion order (3.7+). All methods that iterate over `self.operands` (`build_params`, `build_operands`, `operands_grad`, `operands_manual_inverse`) must use the same order. Parameter splitting and gradient concatenation depend on this.
+- **Operand iteration order**: Python dict preserves insertion order (3.7+). All methods that iterate over `self.operands` (`build_params`, `build_operands`, `operands_grad`, `operands_manual_inverse`, `operands_manual_cholesky`) must use the same order. Parameter splitting and gradient concatenation depend on this.
 - **Namespacing convention**: `"operand_name/param_name"` with `/` as separator. This is why operand names must be non-empty and must not contain `/`: an operand named `""` would put an empty segment in every key it prefixes (`"A//sigma^2"`), and an operand named `"a/b"` would forge a two-level path out of one segment.
 - **At least one Matrix**: The Operator requires at least one Matrix operand (to have params to optimize). Pure-tensor operators don't make sense since they'd have no free params and would just be a fixed matrix.
 - **`_repr_single_line = False`**: Unlike base `Matrix`, operators use multi-line repr because they contain nested operand reprs.
@@ -684,6 +749,7 @@ Do not need to execute.
 - **Cache control recurses, the `cache` flag does not.** `disable_cache` / `enable_cache` are the operand-tree operations: they flip the flag on every descendant and clear every cache below. Assigning `op.cache = False` directly gates only the operator's own `set_intermediates` / `get_intermediates` and leaves the operands caching. Both behaviours are deliberate; the methods are what a caller means by "nothing in this composite caches".
 - **`operands_manual_inverse` must not build the operands it inverts.** Calling `operand(operand_params)` to get a value would be a double cost: for an operand with a closed-form inverse it rebuilds the matrix the closed form avoids, and for an operand without one `Matrix.manual_inverse` raises instead, so the build buys nothing at all. The `StubMatrix` counters pin both halves: `manual_inverse_count == 1`, `call_count == 0`.
 - **No squareness check in `operands_manual_inverse`.** An operand that cannot be inverted raises from its own `manual_inverse`: `NotImplementedError` when it has no closed form, and a `RuntimeError` from `torch.linalg.inv` when an override exists but the matrix is rectangular. The base helper therefore has no `None` marker for non-invertible operands, unlike `operands_grad`'s `None` for operands with no free parameters, and each closed-form operator states the square-operand precondition in a docstring warning rather than branching on shape at runtime.
+- **`operands_manual_cholesky` mirrors the inverse helper, including its lack of a fallback.** It builds no operand value (`call_count == 0`), calls the operand's own `manual_cholesky` (`manual_cholesky_count == 1`), and propagates the operand's `NotImplementedError` unchanged. Squareness and positive-definiteness are not checked here either: a rectangular fixed tensor raises `RuntimeError` from `torch.linalg.cholesky`, and an operand without a closed-form factor raises `NotImplementedError`. The helpers are the only place the sequence is split; each operator states its precondition in a docstring warning.
 
 ---
 
@@ -704,4 +770,5 @@ Do not need to execute.
 | `grad_tree` | 17 |
 | Cache control | 5 |
 | `operands_manual_inverse` | 9 |
-| **Total** | **130** |
+| `operands_manual_cholesky` | 9 |
+| **Total** | **139** |

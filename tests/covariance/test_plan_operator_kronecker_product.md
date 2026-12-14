@@ -77,6 +77,25 @@ inverted through its own path and the two results are combined with `torch.kron`
 - dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
   of `torch.linalg.inv(op(free_params))`
 
+#### I. `manual_cholesky(free_params)`
+
+`KroneckerProduct` overrides the raising base with the closed form `L = L_A ⊗ L_B`: each operand is
+factored through its own path and the two factors are combined with `torch.kron`, instead of factorising
+the `(mp) × (mp)` composite densely. This is the factorisation sibling of `manual_inverse`.
+
+- Agrees with `torch.linalg.cholesky(op(free_params))`
+- Is exactly `torch.kron(A.manual_cholesky(...), B.manual_cholesky(...))`, in operand order
+- `L @ L.T == op(free_params)`
+- A fixed tensor operand is factorised directly
+- The composite is never factorised densely: `torch.linalg.cholesky` is not called
+- A rectangular operand raises (`RuntimeError` from the operand's own factor)
+- An operand with no closed-form factor (`Sum`) raises `NotImplementedError` mentioning the
+  closed-form Cholesky factor
+- The argument contract is not bypassed: `None` means the defaults, a dict means the same as the flat
+  tensor, and a non-tensor, a wrong-length vector and a bad dict each raise
+- dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
+  of `torch.linalg.cholesky(op(free_params))`
+
 ---
 
 ## 3. How to Test
@@ -287,6 +306,54 @@ class TestKroneckerProduct:
         assert "KroneckerProduct" in r
 ```
 
+The class added for the closed-form factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestKroneckerProduct:
+    """Tests for the KroneckerProduct operator."""
+
+    def test_manual_cholesky_matches_linalg(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_kron_of_operand_factors(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0])
+        expected = torch.kron(ScalarMatrix(2).manual_cholesky(free_params[:1]), DiagonalMatrix(2).manual_cholesky(free_params[1:]))
+        assert torch.allclose(op.manual_cholesky(free_params), expected)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        calls = []
+        real_cholesky = torch.linalg.cholesky
+
+        def counting_cholesky(a):
+            calls.append(a)
+            return real_cholesky(a)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))
+        op.manual_cholesky(torch.tensor([0.5, 0.0, 1.0]))
+        assert calls == []
+
+    def test_manual_cholesky_with_tensor_operand(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=torch.eye(2) * 2.0)
+        free_params = torch.tensor([0.5])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_reconstruction_with_call`
+- `test_manual_cholesky_rectangular_operand_raises`
+- `test_manual_cholesky_unstructured_operand_raises`
+- `test_manual_cholesky_uses_default_free_params`
+- `test_manual_cholesky_accepts_dict_of_free_params`
+- `test_manual_cholesky_dtype_follows_input`
+- `test_manual_cholesky_gradients_flow_to_free_params`
+- `test_manual_cholesky_gradient_matches_autograd_of_factor_of_call`
+- `test_manual_cholesky_validation_is_not_bypassed`
+
 ### 3.3 Test Execution
 
 Do not need to execute.
@@ -301,6 +368,9 @@ Do not need to execute.
 - **`manual_inverse` keeps the same operand order as the forward pass**: `(A ⊗ B)⁻¹ = A⁻¹ ⊗ B⁻¹` does *not* reverse the operands, unlike `Product`, whose inverse does. A copy-pasted reversed implementation would still produce a square matrix of the right shape, so the operand-inverse test compares against `torch.kron(A.manual_inverse(...), B.manual_inverse(...))` built explicitly from the operands rather than from the implementation.
 - **The saving is structural, not incidental**: the `(mp) × (mp)` inverse is never formed. The monkeypatched-`torch.linalg.inv` test asserts the dense inverse is not called at all, which a fallback through `__call__` would fail.
 - **A rectangular operand makes the composite singular, not just malformed**: `rank(A ⊗ B) = rank(A)·rank(B) ≤ m·q < m·p` when B is `(q, p)` with `q < p`, so there is no square-composite corner case here (unlike `Product`). The override does no shape check of its own, so the failure comes from the operand's own inverse as `RuntimeError: linalg.inv: A must be batches of square matrices...`; the test matches `RuntimeError` only, not the wording.
+- **`manual_cholesky` needs non-degenerate operands**: a Cholesky factor exists only when both operands are square positive definite. `rank(A ⊗ B) = rank(A)·rank(B)`, so a singular or rectangular operand makes the composite non-PD, and the override does no shape check of its own — the failure comes from the operand's own factor as `RuntimeError: linalg.cholesky: ... must be batches of square matrices...` (the test matches `RuntimeError` only, not the wording). An operand with no closed-form factor (`Sum`) raises `NotImplementedError` from `Matrix.manual_cholesky` before any factorisation.
+- **`torch.kron` rejects a transposed layout**: `torch.linalg.cholesky` can return a transposed upper factor (observed stride `(1, 2)` and `is_contiguous() == False` for a fixed `torch.eye(2) * 2.0` operand on CPU), and `torch.kron` uses `view`/`expand` internally, raising `RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.` The factorisation therefore makes both factors contiguous before the Kronecker product (`torch.kron(factors[0].contiguous(), factors[1].contiguous())`); the fixed-tensor operand test is the one that exercises this. This hazard belongs to `torch.kron`, not to the closed form: `manual_inverse` never hits it because `torch.linalg.inv` returns a contiguous tensor.
+- **The saving is structural, not incidental (factorisation)**: the `(mp) × (mp)` factor is never formed densely; the monkeypatched-`torch.linalg.cholesky` test asserts the dense factorisation is not called at all, which a fallback through `__call__` would fail. As with the inverse, the operand order is preserved: `(A ⊗ B)`'s lower factor is `L_A ⊗ L_B`, not `L_B ⊗ L_A`.
 
 ---
 
@@ -317,4 +387,5 @@ Do not need to execute.
 | Intermediate caching | 1 |
 | repr | 1 |
 | `manual_inverse` override | 11 |
-| **Total** | **26** |
+| `manual_cholesky` override | 13 |
+| **Total** | **39** |

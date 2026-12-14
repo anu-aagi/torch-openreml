@@ -29,6 +29,7 @@
       ~Product.manual_grad
       ~Product.manual_inverse
       ~Product.operands_grad
+      ~Product.operands_manual_cholesky
       ~Product.operands_manual_inverse
       ~Product.reset_intermediates
       ~Product.resolve_dim

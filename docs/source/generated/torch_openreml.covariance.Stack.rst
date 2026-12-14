@@ -29,6 +29,7 @@
       ~Stack.manual_grad
       ~Stack.manual_inverse
       ~Stack.operands_grad
+      ~Stack.operands_manual_cholesky
       ~Stack.operands_manual_inverse
       ~Stack.reset_intermediates
       ~Stack.resolve_dim

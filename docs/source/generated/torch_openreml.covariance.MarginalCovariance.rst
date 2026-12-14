@@ -29,6 +29,7 @@
       ~MarginalCovariance.manual_grad
       ~MarginalCovariance.manual_inverse
       ~MarginalCovariance.operands_grad
+      ~MarginalCovariance.operands_manual_cholesky
       ~MarginalCovariance.operands_manual_inverse
       ~MarginalCovariance.reset_intermediates
       ~MarginalCovariance.resolve_dim

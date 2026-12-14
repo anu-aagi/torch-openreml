@@ -29,6 +29,7 @@
       ~HadamardProduct.manual_grad
       ~HadamardProduct.manual_inverse
       ~HadamardProduct.operands_grad
+      ~HadamardProduct.operands_manual_cholesky
       ~HadamardProduct.operands_manual_inverse
       ~HadamardProduct.reset_intermediates
       ~HadamardProduct.resolve_dim

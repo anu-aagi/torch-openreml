@@ -29,6 +29,7 @@
       ~Operator.manual_grad
       ~Operator.manual_inverse
       ~Operator.operands_grad
+      ~Operator.operands_manual_cholesky
       ~Operator.operands_manual_inverse
       ~Operator.reset_intermediates
       ~Operator.resolve_dim

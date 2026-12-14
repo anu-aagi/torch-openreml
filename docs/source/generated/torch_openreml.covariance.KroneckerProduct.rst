@@ -29,6 +29,7 @@
       ~KroneckerProduct.manual_grad
       ~KroneckerProduct.manual_inverse
       ~KroneckerProduct.operands_grad
+      ~KroneckerProduct.operands_manual_cholesky
       ~KroneckerProduct.operands_manual_inverse
       ~KroneckerProduct.reset_intermediates
       ~KroneckerProduct.resolve_dim

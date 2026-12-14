@@ -29,6 +29,7 @@
       ~CovariancePropagation.manual_grad
       ~CovariancePropagation.manual_inverse
       ~CovariancePropagation.operands_grad
+      ~CovariancePropagation.operands_manual_cholesky
       ~CovariancePropagation.operands_manual_inverse
       ~CovariancePropagation.reset_intermediates
       ~CovariancePropagation.resolve_dim

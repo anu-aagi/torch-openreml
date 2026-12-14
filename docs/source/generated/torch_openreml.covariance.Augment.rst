@@ -29,6 +29,7 @@
       ~Augment.manual_grad
       ~Augment.manual_inverse
       ~Augment.operands_grad
+      ~Augment.operands_manual_cholesky
       ~Augment.operands_manual_inverse
       ~Augment.reset_intermediates
       ~Augment.resolve_dim

@@ -29,6 +29,7 @@
       ~Gram.manual_grad
       ~Gram.manual_inverse
       ~Gram.operands_grad
+      ~Gram.operands_manual_cholesky
       ~Gram.operands_manual_inverse
       ~Gram.reset_intermediates
       ~Gram.resolve_dim

@@ -29,6 +29,7 @@
       ~Sum.manual_grad
       ~Sum.manual_inverse
       ~Sum.operands_grad
+      ~Sum.operands_manual_cholesky
       ~Sum.operands_manual_inverse
       ~Sum.reset_intermediates
       ~Sum.resolve_dim

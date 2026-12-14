@@ -35,12 +35,13 @@ class MinimalOperator(Operator):
 
 
 class StubMatrix(Matrix):
-    """Matrix operand stub recording how operands_manual_inverse consumes it."""
+    """Matrix operand stub recording how the operand helpers consume it."""
 
     def __init__(self):
         super().__init__((2, 2), {})
         self.call_count = 0
         self.manual_inverse_count = 0
+        self.manual_cholesky_count = 0
 
     def __call__(self, free_params=None):
         self.call_count += 1
@@ -49,6 +50,10 @@ class StubMatrix(Matrix):
     def manual_inverse(self, free_params=None):
         self.manual_inverse_count += 1
         return torch.tensor([[-1.0, -2.0], [-3.0, -4.0]])
+
+    def manual_cholesky(self, free_params=None):
+        self.manual_cholesky_count += 1
+        return torch.tensor([[2.0, 0.0], [1.0, 3.0]])
 
 
 class TestOperatorConstructor:
@@ -914,6 +919,65 @@ class TestOperatorOperandsInverse:
             op.operands_manual_inverse(torch.tensor([0.0]))
         with pytest.raises(ValueError, match="Missing free parameters"):
             op.operands_manual_inverse({})
+
+
+class TestOperatorOperandsCholesky:
+    """Tests for operands_manual_cholesky."""
+
+    def test_returns_per_operand_factors(self):
+        op = Sum(a=ScalarMatrix(3), b=ScalarMatrix(3))
+        factors = op.operands_manual_cholesky(torch.tensor([0.0, 0.5]))
+        assert len(factors) == 2
+        assert torch.allclose(factors[0], torch.linalg.cholesky(op.operands["a"](torch.tensor([0.0]))))
+        assert torch.allclose(factors[1], torch.linalg.cholesky(op.operands["b"](torch.tensor([0.5]))))
+
+    def test_uses_operand_own_factor(self):
+        stub = StubMatrix()
+        op = Sum(a=stub, b=ScalarMatrix(2))
+        factors = op.operands_manual_cholesky(torch.tensor([0.5]))
+        assert stub.manual_cholesky_count == 1
+        assert torch.allclose(factors[0], torch.tensor([[2.0, 0.0], [1.0, 3.0]]))
+
+    def test_raises_when_operand_has_no_closed_form(self):
+        op = Sum(a=Sum(ScalarMatrix(2), ScalarMatrix(2)), b=ScalarMatrix(2))
+        with pytest.raises(NotImplementedError, match="closed-form Cholesky factor"):
+            op.operands_manual_cholesky(torch.tensor([0.0, 0.5, 0.0]))
+
+    def test_does_not_build_matrix_operands(self):
+        stub = StubMatrix()
+        op = Sum(a=stub, b=ScalarMatrix(2))
+        op.operands_manual_cholesky(torch.tensor([0.5]))
+        assert stub.call_count == 0
+
+    def test_tensor_operand_factorised_directly(self):
+        op = Sum(a=ScalarMatrix(2), b=torch.eye(2) * 4.0)
+        factors = op.operands_manual_cholesky(torch.tensor([0.5]))
+        assert torch.allclose(factors[1], torch.eye(2) * 2.0)
+
+    def test_tensor_operand_follows_input_dtype(self):
+        op = Sum(a=ScalarMatrix(2), b=torch.eye(2) * 4.0)
+        factors = op.operands_manual_cholesky(torch.tensor([0.5], dtype=torch.float64))
+        assert factors[1].dtype == torch.float64
+        assert factors[0].dtype == torch.float64
+
+    def test_uses_default_free_params(self):
+        op = Sum(a=ScalarMatrix(3), b=ScalarMatrix(3))
+        assert torch.allclose(op.operands_manual_cholesky()[1], op.operands_manual_cholesky(op.free_param_defaults)[1])
+
+    def test_accepts_dict_of_free_params(self):
+        op = Sum(a=ScalarMatrix(3), b=ScalarMatrix(3))
+        free_params = torch.tensor([0.0, 0.5])
+        as_dict = op.operands_manual_cholesky(op._to_free_param_dict(free_params))
+        assert torch.allclose(as_dict[0], op.operands_manual_cholesky(free_params)[0])
+
+    def test_validation_is_not_bypassed(self):
+        op = Sum(a=ScalarMatrix(3), b=ScalarMatrix(3))
+        with pytest.raises(TypeError, match="Torch tensor"):
+            op.operands_manual_cholesky([0.0, 0.5])
+        with pytest.raises(ValueError, match="length 2"):
+            op.operands_manual_cholesky(torch.tensor([0.0]))
+        with pytest.raises(ValueError, match="Missing free parameters"):
+            op.operands_manual_cholesky({})
 
 
 class TestOperatorRepr:

@@ -206,6 +206,104 @@ class TestBlockDiagonal:
         with pytest.raises(ValueError, match="Missing free parameters"):
             op.manual_inverse({})
 
+    def test_manual_cholesky_matches_linalg(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_block_diagonal_of_operand_factors(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0])
+        expected = torch.block_diag(ScalarMatrix(2).manual_cholesky(free_params[:1]), DiagonalMatrix(3).manual_cholesky(free_params[1:]))
+        assert torch.allclose(op.manual_cholesky(free_params), expected)
+
+    def test_manual_cholesky_reconstruction_with_call(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0])
+        factor = op.manual_cholesky(free_params)
+        assert torch.allclose(factor @ factor.T, op(free_params), atol=1e-6)
+
+    def test_manual_cholesky_off_block_entries_zero(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0])
+        result = op.manual_cholesky(free_params)
+        off_blocks = result[2:, :2]
+        assert (off_blocks == 0.0).all()
+        assert (result[:2, 2:] == 0.0).all()
+
+    def test_manual_cholesky_three_operands(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(2), ScalarMatrix(2))
+        free_params = torch.tensor([0.5, 0.0, 1.0, 0.5])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_nested_operand(self):
+        op = BlockDiagonal(ScalarMatrix(2), BlockDiagonal(DiagonalMatrix(2), ScalarMatrix(2)))
+        free_params = torch.tensor([0.5, 0.0, 1.0, 0.5])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_with_tensor_operand(self):
+        op = BlockDiagonal(ScalarMatrix(2), torch.eye(2) * 2.0)
+        free_params = torch.tensor([0.5])
+        assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        calls = []
+        real_cholesky = torch.linalg.cholesky
+
+        def counting_cholesky(a):
+            calls.append(a)
+            return real_cholesky(a)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        op.manual_cholesky(torch.tensor([0.5, 0.0, 0.5, 1.0]))
+        assert calls == []
+
+    def test_manual_cholesky_rectangular_operand_raises(self):
+        op = BlockDiagonal(ScalarMatrix(2), torch.ones(2, 3))
+        with pytest.raises(RuntimeError):
+            op.manual_cholesky(torch.tensor([0.5]))
+
+    def test_manual_cholesky_uses_default_free_params(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        assert torch.allclose(op.manual_cholesky(), op.manual_cholesky(op.free_param_defaults))
+
+    def test_manual_cholesky_accepts_dict_of_free_params(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0])
+        assert torch.allclose(op.manual_cholesky(op._to_free_param_dict(free_params)), op.manual_cholesky(free_params))
+
+    def test_manual_cholesky_dtype_follows_input(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0])
+        assert op.manual_cholesky(free_params).dtype == torch.float32
+        assert op.manual_cholesky(free_params.double()).dtype == torch.float64
+
+    def test_manual_cholesky_gradients_flow_to_free_params(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0], requires_grad=True)
+        op.manual_cholesky(free_params).sum().backward()
+        assert free_params.grad is not None
+        assert torch.all(free_params.grad != 0.0)
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        free_params = torch.tensor([0.5, 0.0, 0.5, 1.0], requires_grad=True)
+        op.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        torch.linalg.cholesky(op(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-6)
+
+    def test_manual_cholesky_validation_is_not_bypassed(self):
+        op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
+        with pytest.raises(TypeError, match="Torch tensor"):
+            op.manual_cholesky([0.5, 0.0, 0.5, 1.0])
+        with pytest.raises(ValueError, match="length 4"):
+            op.manual_cholesky(torch.tensor([0.5]))
+        with pytest.raises(ValueError, match="Missing free parameters"):
+            op.manual_cholesky({})
+
     def test_repr(self):
         op = BlockDiagonal(a=ScalarMatrix(2), b=ScalarMatrix(3))
         r = repr(op)
