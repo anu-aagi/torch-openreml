@@ -161,9 +161,7 @@ class KroneckerProduct(Operator):
         """
         factors = self.operands_manual_cholesky(free_params)
 
-        # torch.kron views its inputs and rejects a transposed layout, which
-        # torch.linalg.cholesky can return (a transposed upper factor).
-        return torch.kron(factors[0].contiguous(), factors[1].contiguous())
+        return torch.kron(factors[0], factors[1])
 
     def manual_grad(self, free_params=None):
         """
