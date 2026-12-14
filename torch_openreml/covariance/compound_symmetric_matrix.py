@@ -154,6 +154,61 @@ class CompoundSymmetricMatrix(Matrix):
 
         return v / sigma2
 
+    def manual_cholesky(self, free_params=None):
+        """
+        Return the Cholesky factor of the matrix from its closed form.
+
+        The matrix is
+        :math:`\\symbf{V} = \\sigma^2 \\left[(1 - \\rho)\\symbf{I}_n + \\rho\\symbf{J}_n\\right]`,
+        a positive scaling of the equicorrelation matrix, so its Cholesky
+        factor is that of the equicorrelation matrix scaled by
+        :math:`\\sigma = \\sqrt{\\sigma^2}`. With :math:`j = 1, \\ldots, n`,
+
+        .. math::
+
+            d_j^2 = \\frac{(1 - \\rho)(1 + (j - 1)\\rho)}{1 + (j - 2)\\rho},
+            \\qquad c_j = \\frac{\\rho - 1 + d_j^2}{d_j},
+
+        the factor is :math:`L_{jj} = \\sigma d_j` and
+        :math:`L_{ij} = \\sigma c_j` for :math:`i > j`, with zeros above the
+        diagonal.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Returns:
+            torch.Tensor: The ``n x n`` lower-triangular Cholesky factor of
+            the constructed matrix.
+
+        Example:
+
+        .. jupyter-execute::
+
+            import torch
+            from torch_openreml.covariance import CompoundSymmetricMatrix
+
+            mat = CompoundSymmetricMatrix(3)
+            free_params = torch.tensor([0.5, 1.0])
+            mat.manual_cholesky(free_params)
+        """
+        cache = self._get_or_build_intermediates(free_params)
+        sigma2 = cache["sigma2"]
+        rho = cache["rho"]
+        n = self.shape[0]
+        device = sigma2.device
+        dtype = sigma2.dtype
+
+        j = torch.arange(1, n + 1, device=device, dtype=dtype)
+        d2 = (1 - rho) * (1 + (j - 1) * rho) / (1 + (j - 2) * rho)
+        d = torch.sqrt(d2)
+        c = (rho - 1 + d2) / d
+
+        lower = c.unsqueeze(0).expand(n, n).tril(diagonal=-1)
+
+        return torch.sqrt(sigma2) * (lower + torch.diag(d))
+
     def manual_grad(self, free_params=None):
         """
         Compute the Jacobian of :meth:`__call__` with respect to trainable
