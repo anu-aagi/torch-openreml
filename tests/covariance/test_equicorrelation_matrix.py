@@ -304,3 +304,140 @@ class TestEquicorrelationMatrix:
         mat = EquicorrelationMatrix(3)
         r = repr(mat)
         assert "EquicorrelationMatrix" in r
+
+
+class TestEquicorrelationMatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the equicorrelation matrix."""
+
+    n = 5
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = EquicorrelationMatrix(self.n)
+        free_params = torch.tensor([0.5])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (self.n, self.n)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_lower_triangular(self):
+        mat = EquicorrelationMatrix(self.n)
+        factor = mat.manual_cholesky(torch.tensor([0.5]))
+        assert torch.allclose(factor, torch.tril(factor))
+
+    def test_manual_cholesky_has_positive_diagonal(self):
+        mat = EquicorrelationMatrix(self.n)
+        factor = mat.manual_cholesky(torch.tensor([0.5]))
+        assert torch.all(factor.diagonal() > 0)
+
+    def test_manual_cholesky_reconstructs_the_covariance(self):
+        mat = EquicorrelationMatrix(self.n)
+        free_params = torch.tensor([0.5])
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor @ factor.T, mat(free_params), atol=1e-6)
+
+    def test_manual_cholesky_has_constant_columns_below_the_diagonal(self):
+        mat = EquicorrelationMatrix(4)
+        factor = mat.manual_cholesky(torch.tensor([0.5]))
+        for j in range(3):
+            column = factor[j + 1:, j]
+            assert torch.allclose(column, column[0].expand_as(column), atol=1e-6)
+
+    def test_manual_cholesky_zero_rho_is_the_identity(self):
+        mat = EquicorrelationMatrix(4)
+        # rho is a scaled sigmoid; sigmoid(-log(n - 1)) maps to rho = 0.
+        free_params = -(torch.tensor(3.0)).log().reshape(1)
+        assert mat.build_params(free_params).abs().max() < 1e-6
+        assert torch.allclose(mat.manual_cholesky(free_params), torch.eye(4), atol=1e-6)
+
+    def test_manual_cholesky_n2_reduction(self):
+        mat = EquicorrelationMatrix(2)
+        free_params = torch.tensor([1.0])
+        rho = mat.build_params(free_params)
+        factor = mat.manual_cholesky(free_params)
+        scale = torch.sqrt(1 - rho ** 2)
+        assert torch.allclose(factor, torch.tensor([[1.0, 0.0], [rho[0], scale[0]]]), atol=1e-6)
+
+    def test_manual_cholesky_near_rho_min(self):
+        mat = EquicorrelationMatrix(3)
+        free_params = torch.tensor([-6.0])
+        rho = mat.build_params(free_params)
+        assert rho > mat.rho_min
+        assert torch.allclose(
+            mat.manual_cholesky(free_params),
+            torch.linalg.cholesky(mat(free_params)),
+            atol=1e-3,
+        )
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        mat = EquicorrelationMatrix(self.n)
+        free_params = torch.tensor([0.5])
+        expected = torch.linalg.cholesky(mat(free_params))
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the covariance densely")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.allclose(mat.manual_cholesky(free_params), expected, atol=1e-6)
+
+    def test_manual_cholesky_dtype_float64(self):
+        mat = EquicorrelationMatrix(4)
+        factor = mat.manual_cholesky(torch.tensor([0.5], dtype=torch.float64))
+        assert factor.dtype == torch.float64
+
+    def test_manual_cholesky_follows_dtype_across_interleaved_calls(self):
+        mat = EquicorrelationMatrix(4)
+        mat(torch.tensor([0.5], dtype=torch.float64))
+        assert mat.manual_cholesky(torch.tensor([0.5], dtype=torch.float32)).dtype == torch.float32
+
+    def test_manual_cholesky_uses_default_free_params(self):
+        mat = EquicorrelationMatrix(4)
+        assert torch.allclose(mat.manual_cholesky(), torch.linalg.cholesky(mat()), atol=1e-6)
+
+    def test_manual_cholesky_accepts_dict_of_free_params(self):
+        mat = EquicorrelationMatrix(4)
+        free_params = torch.tensor([0.5])
+        assert torch.allclose(
+            mat.manual_cholesky(mat._to_free_param_dict(free_params)),
+            mat.manual_cholesky(free_params),
+        )
+
+    def test_manual_cholesky_reads_the_cache_without_repopulating_it(self):
+        mat = EquicorrelationMatrix(4)
+        free_params = torch.tensor([0.5])
+        mat(free_params)
+        cache = mat.get_intermediates(mat.build_params(free_params))
+        mat.manual_cholesky(free_params)
+        assert mat.get_intermediates(mat.build_params(free_params)) is cache
+
+    def test_manual_cholesky_populates_the_cache_alone(self):
+        mat = EquicorrelationMatrix(4)
+        free_params = torch.tensor([0.5])
+        mat.manual_cholesky(free_params)
+        cache = mat.get_intermediates(mat.build_params(free_params))
+        assert cache is not None
+        assert {"rho", "i_n", "j_n", "v"} <= set(cache)
+
+    def test_manual_cholesky_gradients_flow_to_free_params(self):
+        mat = EquicorrelationMatrix(4)
+        free_params = torch.tensor([0.5], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        assert free_params.grad is not None
+        assert torch.all(free_params.grad != 0.0)
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        mat = EquicorrelationMatrix(4)
+        free_params = torch.tensor([0.5], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        mat.reset_intermediates()
+        torch.linalg.cholesky(mat(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-5)
+
+    def test_manual_cholesky_validation_is_not_bypassed(self):
+        mat = EquicorrelationMatrix(4)
+        with pytest.raises(TypeError, match="Torch tensor"):
+            mat.manual_cholesky([0.5])
+        with pytest.raises(ValueError, match="length 1"):
+            mat.manual_cholesky(torch.tensor([0.5, 0.6]))
+        with pytest.raises(ValueError, match="Missing free parameters"):
+            mat.manual_cholesky({})

@@ -328,3 +328,159 @@ class TestCompoundSymmetricMatrix:
         mat = CompoundSymmetricMatrix(3)
         r = repr(mat)
         assert "CompoundSymmetricMatrix" in r
+
+
+class TestCompoundSymmetricMatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the compound-symmetric matrix."""
+
+    n = 5
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = CompoundSymmetricMatrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (self.n, self.n)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_lower_triangular(self):
+        mat = CompoundSymmetricMatrix(self.n)
+        factor = mat.manual_cholesky(torch.tensor([0.5, 0.3]))
+        assert torch.allclose(factor, torch.tril(factor))
+
+    def test_manual_cholesky_has_positive_diagonal(self):
+        mat = CompoundSymmetricMatrix(self.n)
+        factor = mat.manual_cholesky(torch.tensor([0.5, 0.3]))
+        assert torch.all(factor.diagonal() > 0)
+
+    def test_manual_cholesky_reconstructs_the_covariance(self):
+        mat = CompoundSymmetricMatrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor @ factor.T, mat(free_params), atol=1e-6)
+
+    def test_manual_cholesky_scales_the_unit_variance_factor(self):
+        mat = CompoundSymmetricMatrix(4)
+        unit = mat.manual_cholesky(torch.tensor([0.0, 1.5]))
+        free_params = torch.tensor([0.5, 1.5])
+        sigma2 = mat.build_params(free_params)[0]
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor, torch.sqrt(sigma2) * unit, atol=1e-6)
+
+    def test_manual_cholesky_zero_rho_is_scaled_identity(self):
+        mat = CompoundSymmetricMatrix(4)
+        # rho is a scaled sigmoid; sigmoid(-log(n - 1)) maps to rho = 0.
+        free_params = torch.cat([torch.tensor([0.5]), -(torch.tensor(3.0)).log().reshape(1)])
+        sigma2 = mat.build_params(free_params)[0]
+        assert mat.build_params(free_params)[1].abs() < 1e-6
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor, torch.sqrt(sigma2) * torch.eye(4), atol=1e-6)
+
+    def test_manual_cholesky_near_rho_min(self):
+        mat = CompoundSymmetricMatrix(3)
+        free_params = torch.tensor([0.4, -6.0])
+        rho = mat.build_params(free_params)[1]
+        assert rho > mat.rho_min
+        assert torch.allclose(
+            mat.manual_cholesky(free_params),
+            torch.linalg.cholesky(mat(free_params)),
+            atol=1e-3,
+        )
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        mat = CompoundSymmetricMatrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        expected = torch.linalg.cholesky(mat(free_params))
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the covariance densely")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.allclose(mat.manual_cholesky(free_params), expected, atol=1e-6)
+
+    def test_manual_cholesky_dtype_float64(self):
+        mat = CompoundSymmetricMatrix(4)
+        factor = mat.manual_cholesky(torch.tensor([0.5, 0.3], dtype=torch.float64))
+        assert factor.dtype == torch.float64
+
+    def test_manual_cholesky_follows_dtype_across_interleaved_calls(self):
+        mat = CompoundSymmetricMatrix(4)
+        mat(torch.tensor([0.5, 0.3], dtype=torch.float64))
+        assert mat.manual_cholesky(torch.tensor([0.5, 0.3], dtype=torch.float32)).dtype == torch.float32
+
+    def test_manual_cholesky_uses_default_free_params(self):
+        mat = CompoundSymmetricMatrix(4)
+        assert torch.allclose(mat.manual_cholesky(), torch.linalg.cholesky(mat()), atol=1e-6)
+
+    def test_manual_cholesky_accepts_dict_of_free_params(self):
+        mat = CompoundSymmetricMatrix(4)
+        free_params = torch.tensor([0.5, 0.3])
+        assert torch.allclose(
+            mat.manual_cholesky(mat._to_free_param_dict(free_params)),
+            mat.manual_cholesky(free_params),
+        )
+
+    def test_manual_cholesky_reads_the_cache_without_repopulating_it(self):
+        mat = CompoundSymmetricMatrix(4)
+        free_params = torch.tensor([0.5, 0.3])
+        mat(free_params)
+        cache = mat.get_intermediates(mat.build_params(free_params))
+        mat.manual_cholesky(free_params)
+        assert mat.get_intermediates(mat.build_params(free_params)) is cache
+
+    def test_manual_cholesky_populates_the_cache_alone(self):
+        mat = CompoundSymmetricMatrix(4)
+        free_params = torch.tensor([0.5, 0.3])
+        mat.manual_cholesky(free_params)
+        cache = mat.get_intermediates(mat.build_params(free_params))
+        assert cache is not None
+        assert {"sigma2", "rho", "i_n", "j_n", "rho_mat"} <= set(cache)
+
+    def test_manual_cholesky_gradients_flow_to_free_params(self):
+        mat = CompoundSymmetricMatrix(4)
+        free_params = torch.tensor([0.5, 0.3], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        assert free_params.grad is not None
+        assert torch.all(free_params.grad != 0.0)
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        mat = CompoundSymmetricMatrix(4)
+        free_params = torch.tensor([0.5, 0.3], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        mat.reset_intermediates()
+        torch.linalg.cholesky(mat(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-5)
+
+    def test_manual_cholesky_only_sigma_free(self):
+        mat = CompoundSymmetricMatrix(4, param_specs={
+            "sigma^2": {"fixed": False, "default": torch.tensor([0.0]), "trans": TransformExpPow2()},
+            "rho": {"fixed": True, "default": torch.tensor([0.0]), "trans": TransformChain([
+                TransformSigmoid(), TransformScaleShift(2.0, -1.0)
+            ])},
+        })
+        free_params = torch.tensor([0.4])
+        assert torch.allclose(
+            mat.manual_cholesky(free_params), torch.linalg.cholesky(mat(free_params)), atol=1e-6
+        )
+
+    def test_manual_cholesky_only_rho_free(self):
+        mat = CompoundSymmetricMatrix(4, param_specs={
+            "sigma^2": {"fixed": True, "default": torch.tensor([0.0]), "trans": TransformExpPow2()},
+            "rho": {"fixed": False, "default": torch.tensor([0.0]), "trans": TransformChain([
+                TransformSigmoid(), TransformScaleShift(2.0, -1.0)
+            ])},
+        })
+        free_params = torch.tensor([1.0])
+        assert torch.allclose(
+            mat.manual_cholesky(free_params), torch.linalg.cholesky(mat(free_params)), atol=1e-6
+        )
+
+    def test_manual_cholesky_validation_is_not_bypassed(self):
+        mat = CompoundSymmetricMatrix(4)
+        with pytest.raises(TypeError, match="Torch tensor"):
+            mat.manual_cholesky([0.5, 0.3])
+        with pytest.raises(ValueError, match="length 2"):
+            mat.manual_cholesky(torch.tensor([0.5]))
+        with pytest.raises(ValueError, match="Missing free parameters"):
+            mat.manual_cholesky({})

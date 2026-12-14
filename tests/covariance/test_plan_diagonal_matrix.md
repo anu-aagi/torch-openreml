@@ -93,6 +93,20 @@ The old `map_theta_to_v` / `map_theta_to_dv` methods no longer exist; `__call__`
 - dtype follows the input
 - The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.inv(mat(free_params))` — the closed form must be the derivative of the same function, not merely equal to it in value
 
+#### J. `manual_cholesky(free_params)`
+
+`DiagonalMatrix` overrides the raising base with the closed form `L = diag(σ_0, ..., σ_{n-1})`, where `σ_i = √(σ²_i)`. The parameters are variances, so the factor carries their square roots entry by entry, and factoring a diagonal matrix numerically is pure overhead. The override must be indistinguishable from a numeric factorisation of the matrix it factors.
+
+- Agrees with `torch.linalg.cholesky(mat(free_params))` and with the explicit closed form `diag(sqrt(build_params(free_params)))`
+- The result is diagonal with a positive diagonal made of the per-entry square roots; every off-diagonal entry is exactly zero, as in `__call__`
+- `L @ L.T` reconstructs `mat(free_params)`
+- `n = 1`, where the result is the `1 x 1` square root of the single variance
+- Mixed free/fixed configuration: the fixed entry contributes `√(its own transformed default)` at its own diagonal position, so the square root is not applied positionally to the free parameters alone
+- The factor is never produced by `torch.linalg.cholesky` at call time: the monkeypatched test pins that the closed form, not a dense factorisation, is what runs
+- dtype follows the input
+- The argument contract is the one `__call__` already promises, and it is not bypassed by the override: `None` means the defaults, a dict of free parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each raise from `build_params`
+- The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.cholesky(mat(free_params))` — the closed form must be the derivative of the same function, not merely equal to it in value
+
 ---
 
 ## 3. How to Test
@@ -334,6 +348,56 @@ class TestDiagonalMatrix:
         assert "DiagonalMatrix" in r
 ```
 
+The class added for the closed-form factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestDiagonalMatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the diagonal matrix."""
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (3, 3)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_diag_of_square_roots(self):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0])
+        sigma2 = mat.build_params(free_params)
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor, torch.diag(torch.sqrt(sigma2)), atol=1e-6)
+
+    def test_manual_cholesky_n1(self):
+        mat = DiagonalMatrix(1)
+        free_params = torch.tensor([0.5])
+        sigma2 = mat.build_params(free_params)
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (1, 1)
+        assert torch.allclose(factor, torch.sqrt(sigma2).reshape(1, 1), atol=1e-6)
+
+    def test_manual_cholesky_mixed_free_and_fixed(self):
+        specs = {k: dict(v) for k, v in DiagonalMatrix(3).param_specs.items()}
+        specs["sigma^2_1"]["fixed"] = True
+        specs["sigma^2_1"]["default"] = torch.tensor([0.5])
+        mat = DiagonalMatrix(3, param_specs=specs)
+        free_params = torch.tensor([0.0, 0.0])
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor.diagonal(), torch.tensor([0.0, 0.5, 0.0]).exp(), atol=1e-6)
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_has_positive_diagonal`
+- `test_manual_cholesky_reconstructs_the_covariance`
+- `test_manual_cholesky_does_not_factorise_densely`
+- `test_manual_cholesky_dtype_float64`
+- `test_manual_cholesky_uses_default_free_params`
+- `test_manual_cholesky_accepts_dict_of_free_params`
+- `test_manual_cholesky_gradients_flow_to_free_params`
+- `test_manual_cholesky_gradient_matches_autograd_of_factor_of_call`
+- `test_manual_cholesky_validation_is_not_bypassed`
+
 ### 3.3 Test Execution
 
 Do not need to execute.
@@ -346,6 +410,7 @@ Do not need to execute.
 - **grad shape convention**: The gradient is returned as `(num_free_params, n, n)`. Because the default has all params free, `num_free_params == n`, and the shape is `(n, n, n)`. With mixed free/fixed, the first dimension shrinks.
 - **Independent parameters**: Unlike `ScalarMatrix` where one param affects all diagonal entries, each `DiagonalMatrix` param affects exactly one entry. This makes the gradient tensor "sparse" — only `grad[k, k, k]` is non-zero for the k-th free parameter.
 - **`manual_inverse` is an override, and it does not use the intermediate cache**: `DiagonalMatrix.manual_inverse` reads `build_params` directly, so unlike `EquicorrelationMatrix` and `CompoundSymmetricMatrix` its correctness does not depend on the cache path. The mixed free/fixed test is the load-bearing one for the override: a closed form that reciprocated the free parameters into the first `num_free_params` diagonal slots would pass every all-free test and fail that one.
+- **The square root is per entry, and the fixed entry has its own slot**: `manual_cholesky` reads `build_params`, which interleaves free and fixed values in parameter order, so the fixed default must land on diagonal position 1 rather than after the free entries. A closed form that took `sqrt(free_params)` and wrote it into the leading `num_free_params` diagonal slots would pass every all-free test and fail `test_manual_cholesky_mixed_free_and_fixed`.
 
 ---
 
@@ -361,5 +426,6 @@ Do not need to execute.
 | `build_params` | 2 |
 | dtype | 2 |
 | `manual_inverse` | 12 |
+| `manual_cholesky` | 13 |
 | repr | 1 |
-| **Total** | **40** |
+| **Total** | **53** |

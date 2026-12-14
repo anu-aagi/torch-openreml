@@ -92,6 +92,22 @@ The old `map_theta_to_v` / `map_theta_to_dv` methods no longer exist; `__call__`
 - The cache path is exercised in both directions: `manual_inverse` after `__call__` reuses the entry without replacing it, and `manual_inverse` alone populates it
 - The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.inv(mat(free_params))` — the closed form must be the derivative of the same function, not merely equal to it in value
 
+#### J. `manual_cholesky(free_params)`
+
+`EquicorrelationMatrix` overrides the raising base with the closed form `L_{jj} = d_j`, `L_{ij} = c_j` for `i > j`, where `d_j² = (1 - ρ)(1 + (j - 1)ρ) / (1 + (j - 2)ρ)` and `c_j = (ρ - 1 + d_j²) / d_j`. Each column below the diagonal is constant, so the factor is a full lower triangle whose diagonal runs from 1 toward `√(1 - ρ)`. The override must agree with `torch.linalg.cholesky` of the matrix it factors, and it takes the cache path.
+
+- Agrees with `torch.linalg.cholesky(mat(free_params))`, and `L @ L.T` reconstructs `mat(free_params)`
+- The result is lower triangular with a positive diagonal, and every entry below the diagonal in a given column `j` equals `c_j` (constant down the column, unlike the AR(1) factor's lag-dependent entries)
+- The diagonal starts at `d_1 = 1` and tends to `√(1 - ρ)` as `j` grows; the last diagonal entry is the one that approaches zero as `ρ → rho_min`
+- `ρ = 0` gives the identity, matching the `__call__` test that uses the same `logit` value
+- `n = 2` reduces to `[[1, 0], [ρ, √(1 - ρ²)]]`, where `c_1 = ρ`
+- Near `rho_min` (`ρ → -1/(n-1)`), the closed form still matches `torch.linalg.cholesky` at a loosened tolerance — the denominator `1 + (j - 2)ρ` and the numerator `1 + (j - 1)ρ` are both small there, so the boundary test is what pins the cancellation
+- The factor is never produced by `torch.linalg.cholesky` at call time: the monkeypatched test pins that the closed form, not a dense factorisation, is what runs
+- dtype follows the input, and interleaving dtypes across calls does not let a stale cache entry leak through — `manual_cholesky` after a float64 `__call__` with float32 parameters returns float32
+- The argument contract is the one `__call__` already promises, and it is not bypassed by the override: `None` means the defaults, a dict of free parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each raise from `build_params`
+- The cache path is exercised in both directions: `manual_cholesky` after `__call__` reuses the entry without replacing it, and `manual_cholesky` alone populates it with `rho`, `i_n`, `j_n` and `v`
+- The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.cholesky(mat(free_params))` — the closed form must be the derivative of the same function, not merely equal to it in value
+
 ---
 
 ## 3. How to Test
@@ -351,6 +367,61 @@ class TestEquicorrelationMatrix:
         assert "EquicorrelationMatrix" in r
 ```
 
+The class added for the closed-form factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestEquicorrelationMatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the equicorrelation matrix."""
+
+    n = 5
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = EquicorrelationMatrix(self.n)
+        free_params = torch.tensor([0.5])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (self.n, self.n)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_has_constant_columns_below_the_diagonal(self):
+        mat = EquicorrelationMatrix(4)
+        factor = mat.manual_cholesky(torch.tensor([0.5]))
+        for j in range(3):
+            column = factor[j + 1:, j]
+            assert torch.allclose(column, column[0].expand_as(column), atol=1e-6)
+
+    def test_manual_cholesky_zero_rho_is_the_identity(self):
+        mat = EquicorrelationMatrix(4)
+        # rho is a scaled sigmoid; sigmoid(-log(n - 1)) maps to rho = 0.
+        free_params = -(torch.tensor(3.0)).log().reshape(1)
+        assert mat.build_params(free_params).abs().max() < 1e-6
+        assert torch.allclose(mat.manual_cholesky(free_params), torch.eye(4), atol=1e-6)
+
+    def test_manual_cholesky_n2_reduction(self):
+        mat = EquicorrelationMatrix(2)
+        free_params = torch.tensor([1.0])
+        rho = mat.build_params(free_params)
+        factor = mat.manual_cholesky(free_params)
+        scale = torch.sqrt(1 - rho ** 2)
+        assert torch.allclose(factor, torch.tensor([[1.0, 0.0], [rho[0], scale[0]]]), atol=1e-6)
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_is_lower_triangular`
+- `test_manual_cholesky_has_positive_diagonal`
+- `test_manual_cholesky_reconstructs_the_covariance`
+- `test_manual_cholesky_near_rho_min`
+- `test_manual_cholesky_does_not_factorise_densely`
+- `test_manual_cholesky_dtype_float64`
+- `test_manual_cholesky_follows_dtype_across_interleaved_calls`
+- `test_manual_cholesky_uses_default_free_params`
+- `test_manual_cholesky_accepts_dict_of_free_params`
+- `test_manual_cholesky_reads_the_cache_without_repopulating_it`
+- `test_manual_cholesky_populates_the_cache_alone`
+- `test_manual_cholesky_gradients_flow_to_free_params`
+- `test_manual_cholesky_gradient_matches_autograd_of_factor_of_call`
+- `test_manual_cholesky_validation_is_not_bypassed`
+
 ### 3.3 Test Execution
 
 Do not need to execute.
@@ -365,6 +436,7 @@ Do not need to execute.
 - **V in cache**: Unlike `CompoundSymmetricMatrix` which caches intermediate building blocks and assembles V in `__call__`, `EquicorrelationMatrix` caches the full V directly. This means `__call__` is just a cache lookup if the params haven't changed.
 - **`manual_inverse` reads `i_n` and `j_n` from the cache**: the closed form is assembled from cached tensors, so it inherits the cache's dtype and device guards. A cache keyed on values alone would return a float64 `i_n` inside a float32 inverse; `test_manual_inverse_follows_dtype_across_interleaved_calls` is the test that would catch that, and it is the reason the interleave is pinned rather than only the single-dtype path.
 - **The closed form loses precision as `ρ → rho_min`**: `1 + (n - 1)ρ` is a difference of nearly equal terms there, and `V` becomes singular exactly at `rho_min`. The transform maps an unconstrained θ into the open interval, so `rho_min` is approached but never reached; the boundary test pins a tolerance (`atol=1e-3` at θ = -6) rather than exactness, since the float32 error there is genuinely larger than elsewhere.
+- **The diagonal shrinks geometrically and is not `√(1 - ρ)` everywhere**: `d_j²` is 1 at `j = 1` and tends to `(1 - ρ)` at the far end, and the per-column constant `c_j = (ρ - 1 + d_j²) / d_j` is not `ρ`. A factor assembled as `√(1 - ρ) I + c J` — the `n → ∞` limit — would pass a loose tolerance at small `n` but drift as `n` grows. Near `rho_min` the last `d_j` tends to zero, so the division by `d_j` is exactly where the closed form loses positivity; the entry-form and boundary tests are what pin it.
 
 ---
 
@@ -381,4 +453,5 @@ Do not need to execute.
 | dtype | 1 |
 | repr | 1 |
 | `manual_inverse` | 16 |
-| **Total** | **44** |
+| `manual_cholesky` | 18 |
+| **Total** | **62** |

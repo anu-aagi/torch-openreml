@@ -582,3 +582,43 @@ class TestIdentityMatrixRepr:
     def test_repr_dict(self):
         mat = IdentityMatrix(3)
         assert mat.repr_dict == {"shape": (3, 3), "param_specs": {}}
+
+
+class TestIdentityMatrixManualCholesky:
+    """``manual_cholesky`` of the identity is the identity itself."""
+
+    def test_manual_cholesky_is_the_identity(self):
+        mat = IdentityMatrix(3)
+        assert torch.equal(mat.manual_cholesky(), torch.eye(3))
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = IdentityMatrix(4)
+        assert torch.equal(mat.manual_cholesky(), torch.linalg.cholesky(mat()))
+
+    @pytest.mark.parametrize("free_params", [None, torch.tensor([]), {}])
+    def test_accepts_empty_free_params_of_every_form(self, free_params):
+        mat = IdentityMatrix(3)
+        assert torch.equal(mat.manual_cholesky(free_params), torch.eye(3))
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_follows_input_dtype(self, dtype):
+        mat = IdentityMatrix(3)
+        assert mat.manual_cholesky(torch.tensor([], dtype=dtype)).dtype == dtype
+
+    def test_default_dtype_when_omitted(self):
+        mat = IdentityMatrix(3)
+        assert mat.manual_cholesky().dtype == torch.get_default_dtype()
+
+    def test_rejects_non_empty_free_params(self):
+        mat = IdentityMatrix(3)
+        with pytest.raises(ValueError, match="length 0"):
+            mat.manual_cholesky(torch.tensor([1.0]))
+
+    def test_does_not_factorise_densely(self, monkeypatch):
+        mat = IdentityMatrix(3)
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the matrix densely")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.equal(mat.manual_cholesky(), torch.eye(3))

@@ -279,3 +279,102 @@ class TestDiagonalMatrix:
         mat = DiagonalMatrix(3)
         r = repr(mat)
         assert "DiagonalMatrix" in r
+
+
+class TestDiagonalMatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the diagonal matrix."""
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (3, 3)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_diag_of_square_roots(self):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0])
+        sigma2 = mat.build_params(free_params)
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor, torch.diag(torch.sqrt(sigma2)), atol=1e-6)
+
+    def test_manual_cholesky_has_positive_diagonal(self):
+        mat = DiagonalMatrix(3)
+        factor = mat.manual_cholesky(torch.tensor([0.0, 0.5, 1.0]))
+        assert torch.all(factor.diagonal() > 0)
+
+    def test_manual_cholesky_reconstructs_the_covariance(self):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0])
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor @ factor.T, mat(free_params), atol=1e-6)
+
+    def test_manual_cholesky_n1(self):
+        mat = DiagonalMatrix(1)
+        free_params = torch.tensor([0.5])
+        sigma2 = mat.build_params(free_params)
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (1, 1)
+        assert torch.allclose(factor, torch.sqrt(sigma2).reshape(1, 1), atol=1e-6)
+
+    def test_manual_cholesky_mixed_free_and_fixed(self):
+        specs = {k: dict(v) for k, v in DiagonalMatrix(3).param_specs.items()}
+        specs["sigma^2_1"]["fixed"] = True
+        specs["sigma^2_1"]["default"] = torch.tensor([0.5])
+        mat = DiagonalMatrix(3, param_specs=specs)
+        free_params = torch.tensor([0.0, 0.0])
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor.diagonal(), torch.tensor([0.0, 0.5, 0.0]).exp(), atol=1e-6)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0])
+        expected = torch.linalg.cholesky(mat(free_params))
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the covariance densely")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.allclose(mat.manual_cholesky(free_params), expected, atol=1e-6)
+
+    def test_manual_cholesky_dtype_float64(self):
+        mat = DiagonalMatrix(3)
+        factor = mat.manual_cholesky(torch.tensor([0.0, 0.5, 1.0], dtype=torch.float64))
+        assert factor.dtype == torch.float64
+
+    def test_manual_cholesky_uses_default_free_params(self):
+        mat = DiagonalMatrix(3)
+        assert torch.allclose(mat.manual_cholesky(), torch.linalg.cholesky(mat()), atol=1e-6)
+
+    def test_manual_cholesky_accepts_dict_of_free_params(self):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0])
+        assert torch.allclose(
+            mat.manual_cholesky(mat._to_free_param_dict(free_params)),
+            mat.manual_cholesky(free_params),
+        )
+
+    def test_manual_cholesky_gradients_flow_to_free_params(self):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        assert free_params.grad is not None
+        assert torch.all(free_params.grad != 0.0)
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        mat = DiagonalMatrix(3)
+        free_params = torch.tensor([0.0, 0.5, 1.0], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        torch.linalg.cholesky(mat(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-5)
+
+    def test_manual_cholesky_validation_is_not_bypassed(self):
+        mat = DiagonalMatrix(3)
+        with pytest.raises(TypeError, match="Torch tensor"):
+            mat.manual_cholesky([0.0, 0.5, 1.0])
+        with pytest.raises(ValueError, match="length 3"):
+            mat.manual_cholesky(torch.tensor([0.0, 0.5]))
+        with pytest.raises(ValueError, match="Missing free parameters"):
+            mat.manual_cholesky({})

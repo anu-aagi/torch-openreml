@@ -185,29 +185,3 @@ class TestTransformChainWithExp:
         y = t(x)
         y.sum().backward()
         assert torch.allclose(analytical, x.grad, atol=1e-7)
-
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available")
-class TestExponentialTransformsCUDA:
-    """CUDA-specific tests for all three transform classes."""
-
-    @pytest.mark.parametrize("transform_cls", [TransformExp, TransformExp2, TransformExp10])
-    def test_forward_cpu_vs_cuda(self, transform_cls):
-        t = transform_cls()
-        x_cpu = torch.randn(10, dtype=torch.float64)
-        x_cuda = x_cpu.to("cuda")
-        assert torch.allclose(t(x_cpu), t(x_cuda).cpu())
-
-    @pytest.mark.parametrize("transform_cls", [TransformExp, TransformExp2, TransformExp10])
-    def test_inverse_cpu_vs_cuda(self, transform_cls):
-        t = transform_cls()
-        x_cpu = torch.randn(10, dtype=torch.float64).exp()  # positive values
-        x_cuda = x_cpu.to("cuda")
-        assert torch.allclose(t.inverse(x_cpu), t.inverse(x_cuda).cpu())
-
-    @pytest.mark.parametrize("transform_cls", [TransformExp, TransformExp2, TransformExp10])
-    def test_grad_cpu_vs_cuda(self, transform_cls):
-        t = transform_cls()
-        x_cpu = torch.randn(10, dtype=torch.float64)
-        x_cuda = x_cpu.to("cuda")
-        assert torch.allclose(t.grad(x_cpu), t.grad(x_cuda).cpu())

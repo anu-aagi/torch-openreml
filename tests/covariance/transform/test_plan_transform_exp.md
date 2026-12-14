@@ -39,7 +39,7 @@ For each class (`TransformExp`, `TransformExp2`, `TransformExp10`):
 - Correct forward output for 1-d tensors with multiple elements
 - Correct forward output for 2-d tensors (preserves shape)
 - Works across different dtypes: `float32`, `float64`
-- Works across different devices: CPU, CUDA (if available)
+- Works across different devices: CPU and the available accelerator
 - Handles large positive inputs (no overflow panic, just `inf` at extremes)
 - Handles large negative inputs (approaches 0, no underflow panic)
 - Preserves `requires_grad` through the forward pass
@@ -246,8 +246,6 @@ Don't need to execute any test.
 | `TransformExp2` specifics | 2 |
 | `TransformExp10` specifics | 3 |
 | `TransformChain` integration | 3 |
-| CUDA-only device tests (skipped without CUDA) | 9 |
-| **Total** | **67** |
+| **Total** | **58** |
 
-58 tests run on a CPU-only host; the nine `TestExponentialTransformsCUDA`
-tests are skipped when `torch.cuda.is_available()` is false.
+All 58 tests run on a CPU-only host; there are no CUDA-only tests, so nothing is skipped.

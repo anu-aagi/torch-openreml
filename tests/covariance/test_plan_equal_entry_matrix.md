@@ -11,7 +11,7 @@ Provides a dense covariance matrix `V = σ² · J_{n×m}` in which every entry e
 - `EqualEntryMatrix` — all-entries-equal covariance `V = σ² · J`
 
 **Testing Goal:**
-Pin the single-parameter contract (one free `"sigma^2"` parameter with an `TransformExpPow2()` transform by default), verify that `__call__` fills every entry of the `n × m` matrix with the transformed variance, that the manual gradient is `dσ²/dθ · J` and agrees with `auto_grad`, that fixed, custom and mixed configurations behave, and that the base-class dtype/device, cache, repr and `manual_inverse` contracts hold. The class now enforces the single-variance contract at construction; the spec-count tests pin that rejection path.
+Pin the single-parameter contract (one free `"sigma^2"` parameter with an `TransformExpPow2()` transform by default), verify that `__call__` fills every entry of the `n × m` matrix with the transformed variance, that the manual gradient is `dσ²/dθ · J` and agrees with `auto_grad`, that fixed, custom and mixed configurations behave, and that the base-class dtype/device, cache, repr, `manual_inverse` and `manual_cholesky` contracts hold. The class now enforces the single-variance contract at construction; the spec-count tests pin that rejection path.
 
 ---
 
@@ -103,9 +103,9 @@ Pin the single-parameter contract (one free `"sigma^2"` parameter with an `Trans
 - `auto_grad` clears the cache first; `manual_grad` and `__call__` leave it intact
 - Both get and set validate a non-tensor (`TypeError`) and a non-1D tensor (`ValueError`)
 
-#### K. `manual_inverse`
+#### K. `manual_inverse` and `manual_cholesky`
 
-`EqualEntryMatrix` does **not** override the base implementation, so the documented contract is the base class's `NotImplementedError` naming the class and pointing at `torch.linalg.inv`. The test asserts the class dictionary has no `"manual_inverse"` entry and the raise happens with defaults, explicit free parameters, a dict and an all-fixed configuration, with both message fragments matched.
+`EqualEntryMatrix` does **not** override the base implementation of either method, so the documented contract is the base class's `NotImplementedError` naming the class and pointing at the matching `torch.linalg` routine (`inv` for the inverse, `cholesky` for the factor). Each test asserts the class dictionary has no `"manual_inverse"` / `"manual_cholesky"` entry and that the raise happens with defaults, explicit free parameters, a dict and an all-fixed configuration, with both message fragments matched.
 
 #### L. `repr`
 
@@ -195,6 +195,7 @@ Expected: `237 passed`.
 - **The default fallback is still `or`-based.** Empty `{}`/`[]` specs fall back to the single default `"sigma^2"` spec; only non-empty multi-parameter specs raise. The fallback tests document this boundary.
 - **dtype follows the input, but the default transform promotes integers.** `TransformExpPow2` is an exponential, so an `int64` parameter vector yields a float matrix; tests assert the promotion explicitly rather than assuming the input dtype is preserved.
 - **No closed-form inverse.** The absence of a `manual_inverse` override is itself part of the contract here: `assert "manual_inverse" not in EqualEntryMatrix.__dict__` guards against a future override silently changing error behaviour.
+- **No closed-form Cholesky factor.** The same guard is repeated for `manual_cholesky`. This class is the deliberate vehicle for the raising base implementation of both methods, so the two classes must stay in step: a base-message change shows up here first.
 - **`repr` abbreviation threshold.** The base class abbreviates at three or more parameters; with the single default parameter the full spec must be printed, so the tests check both the presence of the name and the absence of `...`.
 
 ---
@@ -213,6 +214,7 @@ Expected: `237 passed`.
 | dtype & device | 23 |
 | intermediates cache | 16 |
 | `manual_inverse` (base) | 6 |
+| `manual_cholesky` (base) | 6 |
 | repr | 7 |
 | Single-spec enforcement | 5 |
-| **Total** | **237** |
+| **Total** | **243** |

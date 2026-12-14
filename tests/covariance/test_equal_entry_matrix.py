@@ -1002,6 +1002,43 @@ class TestEqualEntryMatrixInverse:
             mat.manual_inverse()
 
 
+
+class TestEqualEntryMatrixCholesky:
+    """``EqualEntryMatrix`` does not provide a closed-form Cholesky factor."""
+
+    def test_does_not_override_manual_cholesky(self):
+        assert "manual_cholesky" not in EqualEntryMatrix.__dict__
+
+    def test_raises_not_implemented_with_defaults(self):
+        mat = EqualEntryMatrix(3)
+        with pytest.raises(NotImplementedError):
+            mat.manual_cholesky()
+
+    def test_raises_not_implemented_with_free_params(self):
+        mat = EqualEntryMatrix(3)
+        with pytest.raises(NotImplementedError):
+            mat.manual_cholesky(torch.tensor([0.5]))
+
+    def test_raises_not_implemented_with_dict(self):
+        mat = EqualEntryMatrix(3)
+        with pytest.raises(NotImplementedError):
+            mat.manual_cholesky({"sigma^2": torch.tensor([0.5])})
+
+    def test_raises_when_all_fixed(self):
+        mat = EqualEntryMatrix(3, param_specs=single_spec("v", fixed=True))
+        with pytest.raises(NotImplementedError):
+            mat.manual_cholesky()
+
+    def test_error_message_names_the_class_and_points_to_linalg(self):
+        mat = EqualEntryMatrix(3)
+        with pytest.raises(
+            NotImplementedError,
+            match=r"EqualEntryMatrix does not provide a closed-form Cholesky factor",
+        ):
+            mat.manual_cholesky()
+        with pytest.raises(NotImplementedError, match=r"torch\.linalg\.cholesky"):
+            mat.manual_cholesky()
+
 class TestEqualEntryMatrixRepr:
     """The single-line repr shows the shape and the parameter specification."""
 

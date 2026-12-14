@@ -1918,6 +1918,54 @@ class TestInverse:
 
 
 # --------------------------------------------------------------------------- #
+# M-ter. cholesky
+# --------------------------------------------------------------------------- #
+
+class TestManualCholesky:
+    """Tests for the default ``Matrix.manual_cholesky``."""
+
+    def test_base_class_raises(self):
+        mat = ThreeParamMatrix(3)
+        with pytest.raises(NotImplementedError, match="closed-form Cholesky factor"):
+            mat.manual_cholesky(torch.tensor([0.5, 1.0, 1.5]))
+
+    def test_error_names_the_numeric_alternative(self):
+        mat = ThreeParamMatrix(3)
+        with pytest.raises(NotImplementedError, match=r"torch\.linalg\.cholesky"):
+            mat.manual_cholesky()
+
+    def test_raising_precedes_param_validation(self):
+        # The base has no closed form, so it raises for any input rather than
+        # validating parameters that it would never use.
+        mat = MinimalMatrix((2, 2), {})
+        with pytest.raises(NotImplementedError):
+            mat.manual_cholesky([0.0])
+
+    def test_numeric_route_is_available_without_the_method(self):
+        mat = ThreeParamMatrix(3)
+        free_params = torch.tensor([0.5, 1.0, 1.5])
+        factor = torch.linalg.cholesky(mat(free_params))
+        assert torch.allclose(factor @ factor.T, mat(free_params), atol=1e-6)
+
+    def test_subclass_override_wins(self):
+        class OverridingMatrix(MinimalMatrix):
+            def manual_cholesky(self, free_params=None):
+                return "analytic"
+
+        assert OverridingMatrix((2, 2), {}).manual_cholesky() == "analytic"
+
+    def test_operators_inherit_the_raising_base(self):
+        op = Sum(ScalarMatrix(3), IdentityMatrix(3))
+        with pytest.raises(NotImplementedError, match="closed-form Cholesky factor"):
+            op.manual_cholesky(torch.tensor([0.5]))
+
+    def test_default_is_pinned_by_a_non_overriding_subclass(self):
+        mat = ThreeParamMatrix(3)
+        with pytest.raises(NotImplementedError):
+            mat.manual_cholesky(mat.free_param_defaults)
+
+
+# --------------------------------------------------------------------------- #
 # N, O, P. Intermediate caching
 # --------------------------------------------------------------------------- #
 

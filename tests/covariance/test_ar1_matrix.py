@@ -349,3 +349,179 @@ class TestAR1Matrix:
         mat = AR1Matrix(4)
         r = repr(mat)
         assert "AR1Matrix" in r
+
+
+class TestAR1MatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the AR(1) covariance."""
+
+    n = 5
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = AR1Matrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (self.n, self.n)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_lower_triangular(self):
+        mat = AR1Matrix(self.n)
+        factor = mat.manual_cholesky(torch.tensor([0.5, 0.3]))
+        assert torch.allclose(factor, torch.tril(factor))
+
+    def test_manual_cholesky_has_positive_diagonal(self):
+        mat = AR1Matrix(self.n)
+        factor = mat.manual_cholesky(torch.tensor([0.5, 0.3]))
+        assert torch.all(factor.diagonal() > 0)
+
+    def test_manual_cholesky_reconstructs_the_covariance(self):
+        mat = AR1Matrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor @ factor.T, mat(free_params), atol=1e-6)
+
+    def test_manual_cholesky_entries_have_the_geometric_form(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.0, 1.5])
+        rho = mat.build_params(free_params)[1]
+        scale = torch.sqrt(1 - rho ** 2)
+        rows = torch.arange(4).unsqueeze(1)
+        cols = torch.arange(4).unsqueeze(0)
+        expected = torch.tril(rho ** (rows - cols).clamp_min(0)) * torch.where(
+            cols == 0, torch.tensor(1.0), scale
+        )
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor, expected, atol=1e-6)
+
+    def test_manual_cholesky_first_column_is_the_unit_variance_column(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.4, 1.0])
+        covariance = mat(free_params)
+        assert torch.allclose(
+            mat.manual_cholesky(free_params)[:, 0],
+            covariance[:, 0] / covariance[0, 0].sqrt(),
+            atol=1e-6,
+        )
+
+    def test_manual_cholesky_negative_rho(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.4, -1.0])
+        rho = mat.build_params(free_params)[1]
+        factor = mat.manual_cholesky(free_params)
+        assert rho < 0
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_near_boundary_rho(self):
+        mat = AR1Matrix(self.n)
+        free_params = torch.tensor([0.5, 6.0])
+        assert torch.allclose(
+            mat.manual_cholesky(free_params),
+            torch.linalg.cholesky(mat(free_params)),
+            atol=1e-5,
+        )
+
+    def test_manual_cholesky_n1(self):
+        mat = AR1Matrix(1)
+        free_params = torch.tensor([0.4, 1.0])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (1, 1)
+        assert torch.allclose(factor, mat(free_params).sqrt(), atol=1e-6)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        mat = AR1Matrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        expected = torch.linalg.cholesky(mat(free_params))
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the covariance densely")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.allclose(mat.manual_cholesky(free_params), expected, atol=1e-6)
+
+    def test_manual_cholesky_dtype_float64(self):
+        mat = AR1Matrix(4)
+        factor = mat.manual_cholesky(torch.tensor([0.4, 1.0], dtype=torch.float64))
+        assert factor.dtype == torch.float64
+
+    def test_manual_cholesky_follows_dtype_across_interleaved_calls(self):
+        mat = AR1Matrix(4)
+        mat(torch.tensor([0.4, 1.0], dtype=torch.float64))
+        assert mat.manual_cholesky(torch.tensor([0.4, 1.0], dtype=torch.float32)).dtype == torch.float32
+
+    def test_manual_cholesky_uses_default_free_params(self):
+        mat = AR1Matrix(4)
+        assert torch.allclose(mat.manual_cholesky(), torch.linalg.cholesky(mat()), atol=1e-6)
+
+    def test_manual_cholesky_accepts_dict_of_free_params(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.4, 1.0])
+        assert torch.allclose(
+            mat.manual_cholesky(mat._to_free_param_dict(free_params)),
+            mat.manual_cholesky(free_params),
+        )
+
+    def test_manual_cholesky_reads_the_cache_without_repopulating_it(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.4, 1.0])
+        mat(free_params)
+        cache = mat.get_intermediates(mat.build_params(free_params))
+        mat.manual_cholesky(free_params)
+        assert mat.get_intermediates(mat.build_params(free_params)) is cache
+
+    def test_manual_cholesky_populates_the_cache_alone(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.4, 1.0])
+        mat.manual_cholesky(free_params)
+        cache = mat.get_intermediates(mat.build_params(free_params))
+        assert cache is not None
+        assert {"sigma2", "rho", "diff", "rho_power"} <= set(cache)
+
+    def test_manual_cholesky_gradients_flow_to_free_params(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.4, 1.0], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        assert free_params.grad is not None
+        assert torch.all(free_params.grad != 0.0)
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.4, 1.0], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        mat.reset_intermediates()
+        torch.linalg.cholesky(mat(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-5)
+
+    def test_manual_cholesky_only_sigma_free(self):
+        mat = AR1Matrix(4, param_specs={
+            "sigma^2": {"fixed": False, "default": torch.tensor([0.0]), "trans": TransformExpPow2()},
+            "rho": {"fixed": True, "default": torch.tensor([0.0]), "trans": TransformChain([
+                TransformSigmoid(), TransformScaleShift(2.0, -1.0)
+            ])},
+        })
+        free_params = torch.tensor([0.4])
+        assert torch.allclose(
+            mat.manual_cholesky(free_params), torch.linalg.cholesky(mat(free_params)), atol=1e-6
+        )
+
+    def test_manual_cholesky_only_rho_free(self):
+        mat = AR1Matrix(4, param_specs={
+            "sigma^2": {"fixed": True, "default": torch.tensor([0.0]), "trans": TransformExpPow2()},
+            "rho": {"fixed": False, "default": torch.tensor([0.0]), "trans": TransformChain([
+                TransformSigmoid(), TransformScaleShift(2.0, -1.0)
+            ])},
+        })
+        free_params = torch.tensor([1.0])
+        assert torch.allclose(
+            mat.manual_cholesky(free_params), torch.linalg.cholesky(mat(free_params)), atol=1e-6
+        )
+
+    def test_manual_cholesky_validation_is_not_bypassed(self):
+        mat = AR1Matrix(4)
+        with pytest.raises(TypeError, match="Torch tensor"):
+            mat.manual_cholesky([0.4, 1.0])
+        with pytest.raises(ValueError, match="length 2"):
+            mat.manual_cholesky(torch.tensor([0.4]))
+        with pytest.raises(ValueError, match="Missing free parameters"):
+            mat.manual_cholesky({})

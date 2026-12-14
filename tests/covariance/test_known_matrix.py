@@ -430,3 +430,103 @@ class TestKnownMatrixRepr:
 
     def test_str_contains_class_name(self):
         assert "KnownMatrix" in str(KnownMatrix(_known()))
+
+
+class TestKnownMatrixManualCholesky:
+    """Tests for the Cholesky factor precomputed at construction."""
+
+    def test_manual_cholesky_matches_linalg(self):
+        matrix = _known()
+        mat = KnownMatrix(matrix)
+        factor = mat.manual_cholesky()
+        assert factor.shape == (2, 2)
+        assert torch.allclose(factor, torch.linalg.cholesky(matrix), atol=1e-6)
+
+    def test_manual_cholesky_is_lower_triangular_with_positive_diagonal(self):
+        mat = KnownMatrix(_known())
+        factor = mat.manual_cholesky()
+        assert torch.allclose(factor, torch.tril(factor))
+        assert torch.all(factor.diagonal() > 0)
+
+    def test_manual_cholesky_reconstructs_the_matrix(self):
+        matrix = _known()
+        mat = KnownMatrix(matrix)
+        factor = mat.manual_cholesky()
+        assert torch.allclose(factor @ factor.T, matrix, atol=1e-6)
+
+    def test_manual_cholesky_square_matrix_other_than_two_by_two(self):
+        matrix = torch.tensor(
+            [[4.0, 1.0, 0.5], [1.0, 3.0, 0.2], [0.5, 0.2, 2.0]]
+        )
+        mat = KnownMatrix(matrix)
+        assert torch.allclose(mat.manual_cholesky(), torch.linalg.cholesky(matrix), atol=1e-6)
+
+    def test_manual_cholesky_is_computed_once_at_construction(self, monkeypatch):
+        matrix = _known()
+        mat = KnownMatrix(matrix)
+        expected = torch.linalg.cholesky(matrix)
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the known matrix again")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.allclose(mat.manual_cholesky(), expected, atol=1e-6)
+
+    def test_manual_cholesky_returns_a_copy(self):
+        mat = KnownMatrix(_known())
+        factor = mat.manual_cholesky()
+        factor[0, 0] = 99.0
+        assert torch.allclose(mat.manual_cholesky(), torch.linalg.cholesky(_known()), atol=1e-6)
+
+    def test_manual_cholesky_raises_for_non_positive_definite(self):
+        mat = KnownMatrix(torch.tensor([[1.0, 2.0], [2.0, 1.0]]))
+        with pytest.raises(NotImplementedError, match="positive definite"):
+            mat.manual_cholesky()
+
+    def test_manual_cholesky_raises_for_singular(self):
+        mat = KnownMatrix(torch.ones(2, 2))
+        with pytest.raises(NotImplementedError, match="positive definite"):
+            mat.manual_cholesky()
+
+    def test_manual_cholesky_raises_for_non_square(self):
+        mat = KnownMatrix(torch.arange(6.0).reshape(2, 3))
+        with pytest.raises(NotImplementedError, match="square"):
+            mat.manual_cholesky()
+
+    def test_indefinite_but_invertible_still_has_an_inverse_but_no_factor(self):
+        mat = KnownMatrix(torch.tensor([[1.0, 2.0], [2.0, 1.0]]))
+        assert torch.allclose(mat.manual_inverse(), torch.linalg.inv(mat()), atol=1e-6)
+        with pytest.raises(NotImplementedError):
+            mat.manual_cholesky()
+
+    def test_manual_cholesky_follows_the_default_dtype_without_params(self):
+        matrix = _known().double()
+        mat = KnownMatrix(matrix)
+        factor = mat.manual_cholesky()
+        assert factor.dtype == torch.get_default_dtype()
+        assert torch.allclose(
+            factor, torch.linalg.cholesky(matrix).to(torch.get_default_dtype()), atol=1e-6
+        )
+
+    def test_manual_cholesky_follows_an_explicit_float64_tensor(self):
+        matrix = _known().double()
+        mat = KnownMatrix(matrix)
+        factor = mat.manual_cholesky(torch.tensor([], dtype=torch.float64))
+        assert factor.dtype == torch.float64
+        assert torch.allclose(factor, torch.linalg.cholesky(matrix), atol=1e-6)
+
+    def test_manual_cholesky_follows_the_input_dtype(self):
+        mat = KnownMatrix(_known().double())
+        assert mat.manual_cholesky(torch.tensor([], dtype=torch.float32)).dtype == torch.float32
+
+    def test_manual_cholesky_accepts_empty_free_params_of_every_form(self):
+        matrix = _known()
+        mat = KnownMatrix(matrix)
+        expected = torch.linalg.cholesky(matrix)
+        assert torch.allclose(mat.manual_cholesky(torch.tensor([])), expected, atol=1e-6)
+        assert torch.allclose(mat.manual_cholesky({}), expected, atol=1e-6)
+
+    def test_manual_cholesky_rejects_non_empty_free_params(self):
+        mat = KnownMatrix(_known())
+        with pytest.raises(ValueError, match="length 0"):
+            mat.manual_cholesky(torch.tensor([1.0]))

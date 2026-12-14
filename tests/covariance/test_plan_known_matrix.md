@@ -61,6 +61,30 @@ Covered by `tests/covariance/test_known_matrix.py`.
   matrices.
 - Casts to the input dtype/device and returns a fresh copy per call.
 
+### `manual_cholesky(free_params=None)`
+
+The factor is computed once at construction, when the matrix is square and
+positive definite, and the accessor only casts and clones it.
+
+- Agrees with `torch.linalg.cholesky` applied to `__call__`, for the 2×2
+  fixture and for a larger 3×3 square input.
+- Lower triangular with a positive diagonal, of the matrix's shape, and
+  `L @ L^T` reconstructs the stored matrix.
+- The factor is a construction-time product: re-factorising at call time is
+  a regression, pinned by monkeypatching `torch.linalg.cholesky` to fail
+  while the stored factor is still returned.
+- Returns a fresh copy per call, so mutating the result leaves later calls
+  untouched.
+- Raises `NotImplementedError` for non-positive-definite, singular and
+  non-square matrices; an indefinite matrix that is still invertible has a
+  `manual_inverse` but no factor.
+- dtype follows the empty parameter tensor — the Torch default dtype when it
+  is omitted, an explicit `float64`, and a `float32` request against a
+  `float64` matrix — and device follows the same channel.
+- Accepts the empty parameter surface in every form (`None`, an empty
+  tensor, `{}`), and rejects a non-empty tensor with the shared
+  `"length 0"` `ValueError`.
+
 ## 3. How to test
 
 - Arrange → Act → Assert, grouped by concern: construction, call values,
@@ -71,6 +95,61 @@ Covered by `tests/covariance/test_known_matrix.py`.
   ladder.
 - Dtype tests pass an empty tensor of the target dtype; default-dtype tests
   temporarily change `torch.set_default_dtype` and restore it in `finally`.
+
+The class added for the precomputed factor is excerpted below, with the
+remaining test methods listed after it:
+
+```python
+def _known():
+    return torch.tensor([[2.0, 0.5], [0.5, 1.0]])
+
+
+class TestKnownMatrixManualCholesky:
+    """Tests for the Cholesky factor precomputed at construction."""
+
+    def test_manual_cholesky_matches_linalg(self):
+        matrix = _known()
+        mat = KnownMatrix(matrix)
+        factor = mat.manual_cholesky()
+        assert factor.shape == (2, 2)
+        assert torch.allclose(factor, torch.linalg.cholesky(matrix), atol=1e-6)
+
+    def test_manual_cholesky_is_lower_triangular_with_positive_diagonal(self):
+        mat = KnownMatrix(_known())
+        factor = mat.manual_cholesky()
+        assert torch.allclose(factor, torch.tril(factor))
+        assert torch.all(factor.diagonal() > 0)
+
+    def test_manual_cholesky_is_computed_once_at_construction(self, monkeypatch):
+        matrix = _known()
+        mat = KnownMatrix(matrix)
+        expected = torch.linalg.cholesky(matrix)
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the known matrix again")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.allclose(mat.manual_cholesky(), expected, atol=1e-6)
+
+    def test_manual_cholesky_raises_for_non_positive_definite(self):
+        mat = KnownMatrix(torch.tensor([[1.0, 2.0], [2.0, 1.0]]))
+        with pytest.raises(NotImplementedError, match="positive definite"):
+            mat.manual_cholesky()
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_reconstructs_the_matrix`
+- `test_manual_cholesky_square_matrix_other_than_two_by_two`
+- `test_manual_cholesky_returns_a_copy`
+- `test_manual_cholesky_raises_for_singular`
+- `test_manual_cholesky_raises_for_non_square`
+- `test_indefinite_but_invertible_still_has_an_inverse_but_no_factor`
+- `test_manual_cholesky_follows_the_default_dtype_without_params`
+- `test_manual_cholesky_follows_an_explicit_float64_tensor`
+- `test_manual_cholesky_follows_the_input_dtype`
+- `test_manual_cholesky_accepts_empty_free_params_of_every_form`
+- `test_manual_cholesky_rejects_non_empty_free_params`
 
 ## 4. Key risks
 
@@ -87,6 +166,14 @@ Covered by `tests/covariance/test_known_matrix.py`.
   ignored, and defaults must be resolved lazily.
 - **Validation messages**: `build_params` is shared with every `Matrix`, so
   the empty-surface error paths must stay consistent with `IdentityMatrix`.
+- **Only the lower triangle is read**: the factor is
+  `torch.linalg.cholesky(matrix)`, computed once at construction, and that
+  routine reads only the lower triangle. A non-symmetric input therefore
+  produces the factor of `tril(K) + tril(K, -1)^T`, not of `K`, so `L L^T`
+  silently disagrees with the stored matrix instead of raising. The tests pin
+  the square, positive-definite path against `torch.linalg.cholesky` on
+  symmetric inputs; a maintainer adding an asymmetric fixture must either
+  symmetrise it first or expect the mismatch.
 
 ## 5. Expected Test Count Summary
 
@@ -100,5 +187,6 @@ Covered by `tests/covariance/test_known_matrix.py`.
 | Gradients | 14 |
 | Intermediates | 7 |
 | `manual_inverse` | 14 |
+| `manual_cholesky` | 15 |
 | Repr | 2 |
-| **Total** | **100** |
+| **Total** | **115** |

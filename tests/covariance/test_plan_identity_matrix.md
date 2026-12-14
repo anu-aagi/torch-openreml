@@ -89,6 +89,16 @@ Ensure the matrix is correctly constructed as the identity, exposes a completely
 - The empty-parameter validation is not bypassed: a non-tensor raises `TypeError`, and a non-empty tensor or dict raises `ValueError` with the same message as `__call__`
 - The returned tensor is fresh: mutating it leaves both the internal matrix and later calls untouched, so the delegation must not skip `__call__`'s clone
 
+#### I. `manual_cholesky(free_params)`
+
+`IdentityMatrix` overrides the raising base by delegating to `__call__`: `I_n = I_n I_n^T` is already its own lower-triangular factor with a positive diagonal, so building the matrix twice would be wasted work. The override must inherit `__call__`'s whole contract rather than restate it.
+
+- Is the identity, satisfies `L L^T = I`, and agrees with `torch.linalg.cholesky(mat())`
+- Accepts the empty parameter surface in every form `__call__` accepts: omitted, `None`, an empty tensor and an empty dict
+- Follows the input dtype (`float32` and `float64`), and falls back to the Torch default dtype when no input is given
+- The empty-parameter validation is not bypassed: a non-empty tensor raises `ValueError` with the same message as `__call__`
+- The factor is never produced by `torch.linalg.cholesky` at call time: the monkeypatched test pins that the delegation, not a dense factorisation, is what runs
+
 ---
 
 ## 3. How to Test
@@ -132,6 +142,41 @@ class TestIdentityMatrixInverse:
         assert float(mat()[0, 0]) == 1.0
 ```
 
+The class added for the delegated factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestIdentityMatrixManualCholesky:
+    """``manual_cholesky`` of the identity is the identity itself."""
+
+    def test_manual_cholesky_is_the_identity(self):
+        mat = IdentityMatrix(3)
+        assert torch.equal(mat.manual_cholesky(), torch.eye(3))
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = IdentityMatrix(4)
+        assert torch.equal(mat.manual_cholesky(), torch.linalg.cholesky(mat()))
+
+    @pytest.mark.parametrize("free_params", [None, torch.tensor([]), {}])
+    def test_accepts_empty_free_params_of_every_form(self, free_params):
+        mat = IdentityMatrix(3)
+        assert torch.equal(mat.manual_cholesky(free_params), torch.eye(3))
+
+    def test_does_not_factorise_densely(self, monkeypatch):
+        mat = IdentityMatrix(3)
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the matrix densely")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.equal(mat.manual_cholesky(), torch.eye(3))
+```
+
+The remaining tests in the class are:
+
+- `test_follows_input_dtype`
+- `test_default_dtype_when_omitted`
+- `test_rejects_non_empty_free_params`
+
 ### 3.3 Test Execution
 
 `pytest tests/covariance/test_identity_matrix.py`
@@ -149,6 +194,7 @@ class TestIdentityMatrixInverse:
 - **Boundary of `n` validation**: `n = 0` is caught by `Matrix._check_shape` (`ValueError`), while a negative `n` is rejected earlier by `torch.eye` itself (`RuntimeError`). Both are pinned, so any future move to validate `n` inside the constructor will surface as a test change.
 - **Removed REML interface**: `map_theta_to_v` and `map_theta_to_dv` no longer exist on `Matrix`, so this module no longer tests a REML-specific mapping; `__call__` and `grad` are the interface.
 - **`manual_inverse` is a delegation, so it inherits the aliasing hazard**: the override is `self(free_params)`, which means the freshness guarantee in section 2.1.H rests entirely on `__call__`'s clone. An "optimization" that returns `self._matrix` from either method fails `test_returns_a_fresh_tensor` here as well as the `__call__` test, since both are pinned independently.
+- **`manual_cholesky` is a delegation too, so it inherits the same hazard**: the override is also `self(free_params)`, which means the freshness guarantee in section 2.1.I rests on the same clone. The two methods cannot drift apart while both delegate, but a "faster" factor path that stops calling `__call__` would also stop inheriting the dtype, device and empty-parameter validation, and the identity's factor is the one case where a numeric factorisation is measurably slower than the answer it must return.
 
 ---
 
@@ -165,4 +211,5 @@ class TestIdentityMatrixInverse:
 | Intermediate caching | 8 |
 | `repr` | 4 |
 | `manual_inverse` | 16 |
-| **Total** | **135** |
+| `manual_cholesky` | 10 |
+| **Total** | **145** |

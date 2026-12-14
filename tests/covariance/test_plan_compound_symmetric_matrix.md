@@ -100,6 +100,22 @@ The old `map_theta_to_v` / `map_theta_to_dv` methods no longer exist; `__call__`
 - The cache path is exercised in both directions: `manual_inverse` after `__call__` reuses the entry without replacing it, and `manual_inverse` alone populates it
 - The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.inv(mat(free_params))` — the closed form must be the derivative of the same function, not merely equal to it in value
 
+#### J. `manual_cholesky(free_params)`
+
+`CompoundSymmetricMatrix` overrides the raising base with the equicorrelation factor scaled by `σ = √(σ²)`: `L_{jj} = σ d_j` and `L_{ij} = σ c_j` for `i > j`, with `d_j² = (1 - ρ)(1 + (j - 1)ρ) / (1 + (j - 2)ρ)` and `c_j = (ρ - 1 + d_j²) / d_j`. It caches the blocks its `manual_inverse` also reads, so the factor and the inverse are derived from one cached set. The override must agree with `torch.linalg.cholesky` of the matrix it factors, and it takes the cache path.
+
+- Agrees with `torch.linalg.cholesky(mat(free_params))`, and `L @ L.T` reconstructs `mat(free_params)`
+- The result is lower triangular with a positive diagonal, and each column below the diagonal is constant
+- The `√(σ²)` scaling is separable: at a non-zero `sigma^2` the factor equals `√(σ²)` times the `sigma^2 = 1` factor, isolating the variance scaling from the correlation structure
+- `ρ = 0` gives `√(σ²) I_n`, matching the `__call__` test that uses the same `logit` value
+- Near `rho_min` (`ρ → -1/(n-1)`), the closed form still matches `torch.linalg.cholesky` at a loosened tolerance — the `1 + (j - 1)ρ` numerator and `1 + (j - 2)ρ` denominator are both small there, so the boundary test is what pins the cancellation
+- The factor is never produced by `torch.linalg.cholesky` at call time: the monkeypatched test pins that the closed form, not a dense factorisation, is what runs
+- dtype follows the input, and interleaving dtypes across calls does not let a stale cache entry leak through — `manual_cholesky` after a float64 `__call__` with float32 parameters returns float32
+- The argument contract is the one `__call__` already promises, and it is not bypassed by the override: `None` means the defaults, a dict of free parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each raise from `build_params`
+- Both single-free-parameter configurations (only `sigma^2` free, only `rho` free) factor correctly, since the closed form reads both parameters regardless of which one is trainable
+- The cache path is exercised in both directions: `manual_cholesky` after `__call__` reuses the entry without replacing it, and `manual_cholesky` alone populates it with `sigma2`, `rho`, `i_n`, `j_n` and `rho_mat`
+- The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.cholesky(mat(free_params))` — the closed form must be the derivative of the same function, not merely equal to it in value
+
 ---
 
 ## 3. How to Test
@@ -366,6 +382,68 @@ class TestCompoundSymmetricMatrix:
         assert "CompoundSymmetricMatrix" in r
 ```
 
+The class added for the closed-form factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestCompoundSymmetricMatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the compound-symmetric matrix."""
+
+    n = 5
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = CompoundSymmetricMatrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (self.n, self.n)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_scales_the_unit_variance_factor(self):
+        mat = CompoundSymmetricMatrix(4)
+        unit = mat.manual_cholesky(torch.tensor([0.0, 1.5]))
+        free_params = torch.tensor([0.5, 1.5])
+        sigma2 = mat.build_params(free_params)[0]
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor, torch.sqrt(sigma2) * unit, atol=1e-6)
+
+    def test_manual_cholesky_zero_rho_is_scaled_identity(self):
+        mat = CompoundSymmetricMatrix(4)
+        # rho is a scaled sigmoid; sigmoid(-log(n - 1)) maps to rho = 0.
+        free_params = torch.cat([torch.tensor([0.5]), -(torch.tensor(3.0)).log().reshape(1)])
+        sigma2 = mat.build_params(free_params)[0]
+        assert mat.build_params(free_params)[1].abs() < 1e-6
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor, torch.sqrt(sigma2) * torch.eye(4), atol=1e-6)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        mat = CompoundSymmetricMatrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        expected = torch.linalg.cholesky(mat(free_params))
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the covariance densely")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.allclose(mat.manual_cholesky(free_params), expected, atol=1e-6)
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_is_lower_triangular`
+- `test_manual_cholesky_has_positive_diagonal`
+- `test_manual_cholesky_reconstructs_the_covariance`
+- `test_manual_cholesky_near_rho_min`
+- `test_manual_cholesky_dtype_float64`
+- `test_manual_cholesky_follows_dtype_across_interleaved_calls`
+- `test_manual_cholesky_uses_default_free_params`
+- `test_manual_cholesky_accepts_dict_of_free_params`
+- `test_manual_cholesky_reads_the_cache_without_repopulating_it`
+- `test_manual_cholesky_populates_the_cache_alone`
+- `test_manual_cholesky_gradients_flow_to_free_params`
+- `test_manual_cholesky_gradient_matches_autograd_of_factor_of_call`
+- `test_manual_cholesky_only_sigma_free`
+- `test_manual_cholesky_only_rho_free`
+- `test_manual_cholesky_validation_is_not_bypassed`
+
 ### 3.3 Test Execution
 
 Do not need to execute.
@@ -382,6 +460,7 @@ Do not need to execute.
 - **`manual_inverse` reads the cache**: the closed form is assembled from the cached `sigma2`, `i_n` and `j_n`, so it inherits the cache's dtype and device guards — a cache keyed on values alone would return a float64 `i_n` inside a float32 inverse, which `test_manual_inverse_follows_dtype_across_interleaved_calls` pins. It reads `rho_mat`'s inputs rather than `rho_mat` itself, so the two forms of the same matrix stay derived from one cached set of blocks.
 - **The closed form loses precision as `ρ → rho_min`**: `1 + (n - 1)ρ` is a difference of nearly equal terms there, and `V` becomes singular exactly at `rho_min`. The transform maps an unconstrained θ into the open interval, so `rho_min` is approached but never reached; the boundary test pins a tolerance (`atol=1e-3` at θ = -6) rather than exactness, since the float32 error there is genuinely larger than elsewhere.
 - **The gradient test resets the cache between the two backward passes**: `Matrix`'s intermediate cache hands back the tensor objects from the last call with matching values, so a second autograd graph built on the same values reuses tensors whose graph has already been freed. The test calls `reset_intermediates` before differentiating `torch.linalg.inv(mat(free_params))`, which sidesteps the reuse rather than papering over it; the aliasing is a cache property, not an `manual_inverse` property.
+- **The variance enters the factor as `√(σ²)`, not `σ²`**: `σ` multiplies the whole lower triangle, so a maintainer who copies the `__call__` assembly (`sigma2 * rho_mat`) into the factor path gets `σ²` where `√(σ²)` belongs. `test_manual_cholesky_scales_the_unit_variance_factor` pins the ratio to `√(σ²)` and `test_manual_cholesky_zero_rho_is_scaled_identity` pins the diagonal at `√(σ²) I_n`. The diagonal also runs from `σ` toward `σ√(1 - ρ)`, so the last entry — not the first — is the one that vanishes at `rho_min`.
 
 ---
 
@@ -400,4 +479,5 @@ Do not need to execute.
 | dtype | 1 |
 | repr | 1 |
 | `manual_inverse` | 18 |
-| **Total** | **44** |
+| `manual_cholesky` | 19 |
+| **Total** | **63** |

@@ -94,6 +94,21 @@ The old `map_theta_to_v` / `map_theta_to_dv` methods no longer exist; `__call__`
 - The cache path is exercised in both directions: `manual_inverse` after `__call__` reuses the entry without replacing it, and `manual_inverse` alone populates it
 - The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.inv(mat(free_params))` — the closed form must be the derivative of the same function, not merely equal to it in value
 
+#### J. `manual_cholesky(free_params)`
+
+`AR1Matrix` overrides the raising base with the closed form `L = σ tril(ρ^{|i-j|}) S`, where `σ = √(σ²)` and `S` is diagonal with a unit first entry and `√(1 - ρ²)` elsewhere, assembled from the cached `rho_power`. The factor is dense below the diagonal, which is the structure the inverse does not have: the tridiagonal `manual_inverse` is sparse, while `L` is full. The override must agree with `torch.linalg.cholesky` of the matrix it factors, and it takes the cache path.
+
+- Agrees with `torch.linalg.cholesky(mat(free_params))`, including at a small negative `ρ` and at a large positive `free_params` where `ρ` is near 1 and the factor is nearly singular
+- The result is lower triangular with a positive diagonal, and `L @ L.T` reconstructs `mat(free_params)`
+- Entries match the closed form: `L_{i0} = σ ρ^i` (the first column is the unit-variance column `V[:, 0] / √V_{0,0}`), `L_{ii} = σ √(1 - ρ²)` for `i ≥ 1`, and `L_{ij} = σ ρ^{i-j} √(1 - ρ²)` for `j < i`; the sub-diagonals below the first are non-zero, so the factor is dense rather than banded
+- Negative `ρ` flips the sign of the odd-lag entries and still matches `torch.linalg.cholesky`
+- `n = 1`, where the result is the `1 x 1` square root of `σ²`
+- The factor is never produced by `torch.linalg.cholesky` at call time: the monkeypatched test pins that the closed form, not a dense factorisation, is what runs
+- dtype follows the input, and interleaving dtypes across calls does not let a stale cache entry leak through — `manual_cholesky` after a float64 `__call__` with float32 parameters returns float32
+- The argument contract is the one `__call__` already promises, and it is not bypassed by the override: `None` means the defaults, a dict of free parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each raise from `build_params`
+- The cache path is exercised in both directions: `manual_cholesky` after `__call__` reuses the entry without replacing it, and `manual_cholesky` alone populates it with `sigma2`, `rho`, `diff` and `rho_power`
+- The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.cholesky(mat(free_params))` — the closed form must be the derivative of the same function, not merely equal to it in value
+
 ---
 
 ## 3. How to Test
@@ -367,6 +382,71 @@ class TestAR1Matrix:
         assert "AR1Matrix" in r
 ```
 
+The class added for the closed-form factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestAR1MatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the AR(1) covariance."""
+
+    n = 5
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = AR1Matrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (self.n, self.n)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_is_lower_triangular(self):
+        mat = AR1Matrix(self.n)
+        factor = mat.manual_cholesky(torch.tensor([0.5, 0.3]))
+        assert torch.allclose(factor, torch.tril(factor))
+
+    def test_manual_cholesky_entries_have_the_geometric_form(self):
+        mat = AR1Matrix(4)
+        free_params = torch.tensor([0.0, 1.5])
+        rho = mat.build_params(free_params)[1]
+        scale = torch.sqrt(1 - rho ** 2)
+        rows = torch.arange(4).unsqueeze(1)
+        cols = torch.arange(4).unsqueeze(0)
+        expected = torch.tril(rho ** (rows - cols).clamp_min(0)) * torch.where(
+            cols == 0, torch.tensor(1.0), scale
+        )
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor, expected, atol=1e-6)
+
+    def test_manual_cholesky_does_not_factorise_densely(self, monkeypatch):
+        mat = AR1Matrix(self.n)
+        free_params = torch.tensor([0.5, 0.3])
+        expected = torch.linalg.cholesky(mat(free_params))
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("manual_cholesky factorised the covariance densely")
+
+        monkeypatch.setattr(torch.linalg, "cholesky", _fail)
+        assert torch.allclose(mat.manual_cholesky(free_params), expected, atol=1e-6)
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_has_positive_diagonal`
+- `test_manual_cholesky_reconstructs_the_covariance`
+- `test_manual_cholesky_first_column_is_the_unit_variance_column`
+- `test_manual_cholesky_negative_rho`
+- `test_manual_cholesky_near_boundary_rho`
+- `test_manual_cholesky_n1`
+- `test_manual_cholesky_dtype_float64`
+- `test_manual_cholesky_follows_dtype_across_interleaved_calls`
+- `test_manual_cholesky_uses_default_free_params`
+- `test_manual_cholesky_accepts_dict_of_free_params`
+- `test_manual_cholesky_reads_the_cache_without_repopulating_it`
+- `test_manual_cholesky_populates_the_cache_alone`
+- `test_manual_cholesky_gradients_flow_to_free_params`
+- `test_manual_cholesky_gradient_matches_autograd_of_factor_of_call`
+- `test_manual_cholesky_only_sigma_free`
+- `test_manual_cholesky_only_rho_free`
+- `test_manual_cholesky_validation_is_not_bypassed`
+
 ### 3.3 Test Execution
 
 Do not need to execute.
@@ -381,6 +461,7 @@ Do not need to execute.
 - **`diff` matrix**: The distance matrix `|i - j|` should be Toeplitz with constant diagonals. Verified in the test.
 - **`manual_inverse` reads the cache and branches on `n`**: the closed form is assembled from the cached `sigma2` and `rho`, so it inherits the cache's dtype and device guards — a cache keyed on values alone would return a float64 `sigma2` inside a float32 inverse, which `test_manual_inverse_follows_dtype_across_interleaved_calls` pins. The `n == 1` branch exists because the tridiagonal construction would otherwise leave a lone entry classified as a corner, which is right by accident there; the `n = 1` and `n = 2` tests keep that accident honest for the sizes above it too.
 - **The gradient tests reset the cache between the two backward passes**: `Matrix`'s intermediate cache hands back the tensor objects from the last call with matching values, so a second autograd graph built on the same values reuses tensors whose graph has already been freed. The test calls `reset_intermediates` before differentiating `torch.linalg.inv(mat(free_params))`, which sidesteps the reuse rather than papering over it; the aliasing is a cache property, not an `manual_inverse` property.
+- **The factor is dense below the diagonal, unlike the inverse**: `manual_cholesky` returns a full lower-triangular matrix — the first column alone carries `σ ρ^i` for every row — while `manual_inverse` is tridiagonal. A "banded" optimisation borrowed from the inverse would silently drop the geometric tail of the factor, so the entry-form test checks the interior sub-diagonals rather than only the first one, and the reconstruction test would only fail once the dropped entries mattered.
 
 ---
 
@@ -399,4 +480,5 @@ Do not need to execute.
 | dtype | 1 |
 | repr | 1 |
 | `manual_inverse` | 18 |
-| **Total** | **45** |
+| `manual_cholesky` | 21 |
+| **Total** | **66** |

@@ -120,6 +120,17 @@ Ensure correct construction, forward evaluation, and gradient computation of the
 - dtype follows the input, as through `__call__`
 - The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.inv(mat(theta))` — the closed form must be the derivative of the same function, not merely equal to it in value
 
+#### L. `manual_cholesky`
+
+`ScalarMatrix` overrides the raising base with the closed form `L = σ I_n`, where `σ = √(σ²)` and `σ²` is the transformed parameter. The parameter is a variance, so the factor carries its square root, not the parameter itself, and the generic build-then-factorise path is pure overhead. The override must be indistinguishable from a numeric factorisation of the matrix it factors.
+
+- Agrees with `torch.linalg.cholesky(mat(theta))` and with the explicit closed form `sqrt(build_params(theta)) * eye(n)`, over several `theta`
+- The result is diagonal — the off-diagonal entries are exactly zero — with a positive diagonal equal to `√(σ²)` everywhere, and `L @ L.T` reconstructs `mat(theta)`
+- The factor is never produced by `torch.linalg.cholesky` at call time: the monkeypatched test pins that the closed form, not a dense factorisation, is what runs
+- dtype follows the input, as through `__call__`, and interleaving dtypes across calls does not let a stale result leak through
+- The argument contract is the one `__call__` already promises, and it is not bypassed by the override: `None` means the defaults, a dict of free parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each raise from `build_params`
+- The output stays attached to `free_params`, and its gradient equals the gradient of `torch.linalg.cholesky(mat(theta))` — the closed form must be the derivative of the same function, not merely equal to it in value
+
 ---
 
 ## 3. How to Test
@@ -153,6 +164,53 @@ class TestScalarMatrixMultiParamSpecs:
             mat(torch.tensor([0.5]))
 ```
 
+The class added for the closed-form factor is excerpted below, with the remaining test methods listed after it:
+
+```python
+class TestScalarMatrixManualCholesky:
+    """Tests for the closed-form Cholesky factor of the scaled identity."""
+
+    def test_manual_cholesky_matches_linalg(self):
+        mat = ScalarMatrix(3)
+        free_params = torch.tensor([0.5])
+        factor = mat.manual_cholesky(free_params)
+        assert factor.shape == (3, 3)
+        assert torch.allclose(factor, torch.linalg.cholesky(mat(free_params)), atol=1e-6)
+
+    def test_manual_cholesky_carries_the_square_root_of_the_variance(self):
+        mat = ScalarMatrix(3)
+        free_params = torch.tensor([0.5])
+        sigma2 = mat.build_params(free_params)
+        factor = mat.manual_cholesky(free_params)
+        assert torch.allclose(factor.diagonal(), torch.sqrt(sigma2).expand(3), atol=1e-6)
+        assert factor.diagonal()[0] > 1
+
+    def test_manual_cholesky_is_a_diagonal_matrix(self):
+        mat = ScalarMatrix(3)
+        factor = mat.manual_cholesky(torch.tensor([0.5]))
+        assert torch.allclose(factor, torch.diag(factor.diagonal()))
+
+    def test_manual_cholesky_gradient_matches_autograd_of_factor_of_call(self):
+        mat = ScalarMatrix(3)
+        free_params = torch.tensor([0.5], requires_grad=True)
+        mat.manual_cholesky(free_params).sum().backward()
+        closed_form_grad = free_params.grad.clone()
+        free_params.grad = None
+        torch.linalg.cholesky(mat(free_params)).sum().backward()
+        assert torch.allclose(closed_form_grad, free_params.grad, atol=1e-5)
+```
+
+The remaining tests in the class are:
+
+- `test_manual_cholesky_reconstructs_the_covariance`
+- `test_manual_cholesky_does_not_factorise_densely`
+- `test_manual_cholesky_dtype_float64`
+- `test_manual_cholesky_follows_dtype_across_interleaved_calls`
+- `test_manual_cholesky_uses_default_free_params`
+- `test_manual_cholesky_accepts_dict_of_free_params`
+- `test_manual_cholesky_gradients_flow_to_free_params`
+- `test_manual_cholesky_validation_is_not_bypassed`
+
 ### 3.3 Test Execution
 
 `pytest tests/covariance/test_scalar_matrix.py`
@@ -171,6 +229,7 @@ class TestScalarMatrixMultiParamSpecs:
 - **Removed REML interface**: `map_theta_to_v` and `map_theta_to_dv` no longer exist on `Matrix`, so this module no longer tests a REML-specific mapping; `__call__` and `grad` are the interface. The two stale tests that referenced them were dropped, which is why this file no longer appears in the `map_theta_to_*` failure list that the rest of the covariance suite still carries.
 - **Cache tests exercise base-class code**: `set_intermediates` / `get_intermediates` live in `matrix.py`; they are covered here through `ScalarMatrix` as the concrete vehicle. One base-class mutation (`set_intermediates` storing instead of returning early on empty parameters) survives, because `get_intermediates` short-circuits on empty parameters identically — the difference is unobservable through the public API.
 - **`manual_inverse` here is the override, not the base class**: the tests in section 2.1.K exercise `ScalarMatrix.manual_inverse`, so a regression in the base contract is not caught from this file — the raising base is pinned by `test_plan_matrix.md` §T through a subclass that does not override it. The gradient test is the one that would still bite: it compares the closed form's derivative against `torch.linalg.inv` of the same matrix, so a closed form that is only accidentally correct at the tested `theta` fails.
+- **The factor carries `√(σ²)`, not `σ²`**: the diagonal is `exp(θ)` under the default `exp(2θ)` transform, not `exp(2θ)`. `test_manual_cholesky_carries_the_square_root_of_the_variance` pins the diagonal against `build_params` and asserts it exceeds 1 at `θ = 0.5`, which a variance-valued factor would fail; the same confusion would make `L L^T` equal `σ⁴ I_n` rather than `V`, and the reconstruction test is the second line of defence.
 
 ---
 
@@ -190,4 +249,5 @@ class TestScalarMatrixMultiParamSpecs:
 | Multi-parameter specifications (pinned limitation) | 7 |
 | `repr` | 6 |
 | `manual_inverse` | 17 |
-| **Total** | **248** |
+| `manual_cholesky` | 12 |
+| **Total** | **260** |
