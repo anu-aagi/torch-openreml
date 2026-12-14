@@ -879,6 +879,46 @@ class Matrix(ABC):
             "use torch.linalg.inv(self(free_params)) instead."
         )
 
+    def manual_cholesky(self, free_params=None):
+        r"""
+        Return the lower-triangular Cholesky factor from a closed form.
+
+        This is an opt-in extension point, like :meth:`manual_inverse`: the
+        base class has no closed form to fall back on, so it raises
+        :exc:`NotImplementedError` rather than factorising :meth:`__call__`
+        numerically. Subclasses whose structure admits an analytic factor
+        override this method. For a generic numerical factor, build the
+        matrix and factorise it directly:
+
+        .. code-block:: python
+
+            torch.linalg.cholesky(mat(free_params))
+
+        The factor is the lower-triangular :math:`\symbf{L}` with a positive
+        diagonal satisfying :math:`\symbf{L}\symbf{L}^\top =
+        \symbf{V}`, matching the convention of
+        :func:`torch.linalg.cholesky`. Unlike :meth:`manual_inverse`, a factor
+        requires :math:`\symbf{V}` to be positive definite, which the
+        subclasses that override this method guarantee through their
+        parameter transforms.
+
+        Args:
+            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
+                parameter dictionary. If omitted, default values are used.
+                Default: ``None``.
+
+        Raises:
+            NotImplementedError: Always, in the base class.
+
+        Returns:
+            torch.Tensor: Lower-triangular Cholesky factor of the constructed
+            matrix, of shape :attr:`shape`.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not provide a closed-form Cholesky "
+            "factor; use torch.linalg.cholesky(self(free_params)) instead."
+        )
+
     def resolve_dim(self, n):
         """
         Resolve a matrix dimension from an integer or a vector of levels.
