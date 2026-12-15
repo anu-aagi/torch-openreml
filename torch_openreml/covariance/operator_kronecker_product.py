@@ -54,6 +54,7 @@ class KroneckerProduct(Operator):
 
         super().__init__(*args, **kwargs)
         self.allow_operand_inverse_fallback = True
+        self.allow_operand_cholesky_fallback = True
 
         if len(self.operands) != 2:
             raise ValueError("Two operands are required")
@@ -135,8 +136,10 @@ class KroneckerProduct(Operator):
         each operand is factored through its own
         :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky`, and
         the Kronecker product of two lower-triangular factors is itself lower
-        triangular, so the composite is never factorised densely and its
-        :math:`(mp) \\times (mp)` factor is never formed in full.
+        triangular, so the composite is normally not factorised densely. When
+        :attr:`allow_operand_cholesky_fallback` is ``True``, a direct operand
+        without a closed-form factor is built and factorised densely instead;
+        the composite is still assembled from the per-operand factors.
 
         .. warning::
 

@@ -58,6 +58,7 @@ class BlockDiagonal(Operator):
 
         super().__init__(*args, **kwargs)
         self.allow_operand_inverse_fallback = True
+        self.allow_operand_cholesky_fallback = True
 
         if len(self.operands) < 2:
             raise ValueError("At least two operands are required")
@@ -157,8 +158,11 @@ class BlockDiagonal(Operator):
         :math:`\\symbf{L} = \\mathrm{blockdiag}(\\symbf{L}_0, \\symbf{L}_1, \\ldots)`:
         each operand is factored through its own
         :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky` and the
-        results are placed back on the diagonal, so the composite is never
-        factorised densely.
+        results are placed back on the diagonal, so the composite is normally
+        not factorised densely. When
+        :attr:`allow_operand_cholesky_fallback` is ``True``, a direct operand
+        without a closed-form factor is built and factorised densely instead;
+        the composite is still assembled from the per-operand factors.
 
         .. warning::
 

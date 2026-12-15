@@ -129,6 +129,14 @@ class Operator(Matrix):
         #: this to ``False``; operators whose algebra supports dense operand
         #: inverses set it to ``True`` in their own ``__init__``.
         self.allow_operand_inverse_fallback = False
+
+        #: bool: Whether :meth:`operands_manual_cholesky` may factor a direct
+        #: :class:`Matrix` operand densely when its
+        #: :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky`
+        #: raises. The base operator initializes this to ``False``; operators
+        #: whose algebra supports dense operand factors set it to ``True`` in
+        #: their own ``__init__``.
+        self.allow_operand_cholesky_fallback = False
         
     def _check_operands(self, operands):
         """
@@ -751,12 +759,15 @@ class Operator(Matrix):
         :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky` on each
         :class:`~torch_openreml.covariance.matrix.Matrix` operand, and casts
         and factorises each fixed tensor operand. A
-        :class:`~torch_openreml.covariance.matrix.Matrix` operand is never
-        built here, so an analytic factor — or a nested operator's own
+        :class:`~torch_openreml.covariance.matrix.Matrix` operand is normally
+        not built here, so an analytic factor — or a nested operator's own
         structured factor — is used instead of factorising the operand
-        densely. Any exception from an operand's ``manual_cholesky``, or from
-        factorising a fixed tensor operand, is reported as
-        :class:`NotImplementedError`.
+        densely. When :attr:`allow_operand_cholesky_fallback` is ``True``, a
+        direct operand whose ``manual_cholesky`` raises any exception is built
+        and factorised densely instead; the composite itself is still not
+        built or factorised as a whole. Any exception from an operand's
+        ``manual_cholesky``, or from factorising a fixed tensor operand, is
+        reported as :class:`NotImplementedError`.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or
@@ -773,8 +784,10 @@ class Operator(Matrix):
                 wrong length, or if ``free_params`` is a dict with missing
                 or unexpected keys.
             NotImplementedError: If a :class:`Matrix` operand's
-                ``manual_cholesky`` raises, or if a fixed tensor operand
-                cannot be factorised.
+                ``manual_cholesky`` raises while
+                :attr:`allow_operand_cholesky_fallback` is ``False``, if the
+                dense fallback for an operand fails, or if a fixed tensor
+                operand cannot be factorised.
 
         Example:
             .. jupyter-execute::
@@ -802,10 +815,18 @@ class Operator(Matrix):
                 try:
                     factors.append(operand.manual_cholesky(operand_params))
                 except Exception:
-                    raise NotImplementedError(
-                        f"{type(self).__name__} does not provide a closed-form Cholesky factor; "
-                        "use torch.linalg.cholesky(self(free_params)) instead."
-                    ) from None
+                    if not self.allow_operand_cholesky_fallback:
+                        raise NotImplementedError(
+                            f"{type(self).__name__} does not provide a closed-form Cholesky factor; "
+                            "use torch.linalg.cholesky(self(free_params)) instead."
+                        ) from None
+                    try:
+                        factors.append(torch.linalg.cholesky(operand(operand_params)))
+                    except Exception:
+                        raise NotImplementedError(
+                            f"{type(self).__name__} does not provide a closed-form Cholesky factor; "
+                            "use torch.linalg.cholesky(self(free_params)) instead."
+                        ) from None
             else:
                 try:
                     factors.append(torch.linalg.cholesky(operand.to(device=device, dtype=dtype)))

@@ -51,6 +51,7 @@ class Transpose(Operator):
 
         super().__init__(*args, **kwargs)
         self.allow_operand_inverse_fallback = True
+        self.allow_operand_cholesky_fallback = True
 
         if len(self.operands) != 1:
             raise ValueError("One operand is required")
@@ -132,18 +133,23 @@ class Transpose(Operator):
         :math:`\\symbf{L}\\symbf{L}^\\top = \\symbf{A}`, which makes
         :math:`\\symbf{A}` square, symmetric and positive definite, so
         :math:`\\symbf{V} = \\symbf{A}^\\top = \\symbf{A}` and
-        :math:`\\symbf{L}` is the composite's factor. The factor is the
+        :math:`\\symbf{L}` is the composite's factor. The factor comes from the
         operand's own
         :meth:`~torch_openreml.covariance.matrix.Matrix.manual_cholesky`,
         forwarded through
-        :meth:`~torch_openreml.covariance.operator.Operator.operands_manual_cholesky`,
-        and is never factorised densely.
+        :meth:`~torch_openreml.covariance.operator.Operator.operands_manual_cholesky`;
+        the composite itself is not factorised densely. When
+        :attr:`allow_operand_cholesky_fallback` is ``True``, a direct operand
+        without a closed-form factor is built and factorised densely instead.
 
         .. warning::
 
-            The operand must have a closed-form Cholesky factor (so its matrix
-            is square, symmetric and positive definite), otherwise the
-            composite has no Cholesky factor and raises.
+            The operand must have a Cholesky factor, so its matrix must be
+            square, symmetric and positive definite. When
+            :attr:`allow_operand_cholesky_fallback` is ``True``, a direct
+            operand without a closed-form factor is built and factorised
+            densely; otherwise the composite has no Cholesky factor and
+            raises.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or
