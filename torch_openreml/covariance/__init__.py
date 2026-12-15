@@ -30,4 +30,5 @@ import torch_openreml.covariance.transform
 
 from torch_openreml.covariance.adapter import Adapter
 from torch_openreml.covariance.simple_matrix import SimpleMatrix
+from torch_openreml.covariance.module_matrix import ModuleMatrix
 from torch_openreml.covariance.param import simple_param_specs
