@@ -66,7 +66,7 @@ class KroneckerProduct(Operator):
 
             a = v_groups[0]
             b = v_groups[1]
-            v = torch.kron(a, b)
+            v = torch.kron(a.contiguous(), b.contiguous())
 
             cache = {"a": a, "b": b, "v": v}
 
@@ -119,7 +119,7 @@ class KroneckerProduct(Operator):
         """
         inverses = self.operands_manual_inverse(free_params)
 
-        return torch.kron(inverses[0], inverses[1])
+        return torch.kron(inverses[0].contiguous(), inverses[1].contiguous())
 
     def manual_cholesky(self, free_params=None):
         """
@@ -161,7 +161,7 @@ class KroneckerProduct(Operator):
         """
         factors = self.operands_manual_cholesky(free_params)
 
-        return torch.kron(factors[0], factors[1])
+        return torch.kron(factors[0].contiguous(), factors[1].contiguous())
 
     def manual_grad(self, free_params=None):
         """
@@ -219,12 +219,12 @@ class KroneckerProduct(Operator):
 
         da = grad_groups[0]
         if da is not None:
-            grad.append(torch.kron(da, b))
+            grad.append(torch.kron(da.contiguous(), b.contiguous()))
             grad_names.extend(grad_name_groups[0])
 
         db = grad_groups[1]
         if db is not None:
-            grad.append(torch.kron(a, db))
+            grad.append(torch.kron(a.contiguous(), db.contiguous()))
             grad_names.extend(grad_name_groups[1])
 
         if len(grad) > 0:
