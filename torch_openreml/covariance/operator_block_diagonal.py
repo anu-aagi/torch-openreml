@@ -57,6 +57,7 @@ class BlockDiagonal(Operator):
         """
 
         super().__init__(*args, **kwargs)
+        self.allow_operand_inverse_fallback = True
 
         if len(self.operands) < 2:
             raise ValueError("At least two operands are required")
@@ -110,7 +111,10 @@ class BlockDiagonal(Operator):
         each operand is inverted through its own
         :meth:`~torch_openreml.covariance.matrix.Matrix.manual_inverse` and the
         results are placed back on the diagonal, so the composite is never
-        inverted densely.
+        inverted densely. When :attr:`allow_operand_inverse_fallback` is
+        ``True``, a direct operand without a closed-form inverse is built and
+        inverted densely instead; the composite is still assembled from the
+        per-operand inverses.
 
         .. warning::
 

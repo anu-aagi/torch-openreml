@@ -50,8 +50,9 @@ class Operator(Matrix):
     a :class:`ValueError` is raised. :class:`Matrix` operands follow the
     resolved dtype and device through the parameter tensor they receive, and
     fixed tensor operands are cast to it.
+
     """
-  
+
     _repr_single_line = False
     
     def __init__(self, *args, **kwargs):
@@ -120,6 +121,14 @@ class Operator(Matrix):
         self._operands = operands
         
         super().__init__(None, {})
+
+        #: bool: Whether :meth:`operands_manual_inverse` may invert a direct
+        #: :class:`Matrix` operand densely when its
+        #: :meth:`~torch_openreml.covariance.matrix.Matrix.manual_inverse`
+        #: raises :class:`NotImplementedError`. The base operator initializes
+        #: this to ``False``; operators whose algebra supports dense operand
+        #: inverses set it to ``True`` in their own ``__init__``.
+        self.allow_operand_inverse_fallback = False
         
     def _check_operands(self, operands):
         """
@@ -655,10 +664,13 @@ class Operator(Matrix):
         :meth:`~torch_openreml.covariance.matrix.Matrix.manual_inverse` on each
         :class:`~torch_openreml.covariance.matrix.Matrix` operand, and casts
         and inverts each fixed tensor operand. A
-        :class:`~torch_openreml.covariance.matrix.Matrix` operand is never
-        built here, so an analytic inverse — or a nested operator's own
+        :class:`~torch_openreml.covariance.matrix.Matrix` operand is normally
+        not built here, so an analytic inverse — or a nested operator's own
         structured inverse — is used instead of inverting the operand
-        densely.
+        densely. When :attr:`allow_operand_inverse_fallback` is ``True``, a
+        direct operand whose ``manual_inverse`` raises any exception is built
+        and inverted densely instead; the composite itself is still not built
+        or inverted as a whole.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or
@@ -674,8 +686,11 @@ class Operator(Matrix):
             ValueError: If ``free_params`` is not a 1D tensor or has the
                 wrong length, or if ``free_params`` is a dict with missing
                 or unexpected keys.
-            NotImplementedError: If a :class:`Matrix` operand has no
-                closed-form inverse of its own.
+            NotImplementedError: If a :class:`Matrix` operand's
+                ``manual_inverse`` raises while
+                :attr:`allow_operand_inverse_fallback` is ``False``, if the
+                dense fallback for an operand fails, or if a fixed tensor
+                operand cannot be inverted.
 
         Example:
             .. jupyter-execute::
@@ -700,9 +715,30 @@ class Operator(Matrix):
                 operand_params = free_params[0:operand.num_free_params]
                 free_params = free_params[operand.num_free_params:]
 
-                inverses.append(operand.manual_inverse(operand_params))
+                try:
+                    inverse = operand.manual_inverse(operand_params)
+                except Exception:
+                    if not self.allow_operand_inverse_fallback:
+                        raise NotImplementedError(
+                            f"{type(self).__name__} does not provide a closed-form inverse; "
+                            "use torch.linalg.inv(self(free_params)) instead."
+                        ) from None
+                    try:
+                        inverse = torch.linalg.inv(operand(operand_params))
+                    except Exception:
+                        raise NotImplementedError(
+                            f"{type(self).__name__} does not provide a closed-form inverse; "
+                            "use torch.linalg.inv(self(free_params)) instead."
+                        ) from None
+                inverses.append(inverse)
             else:
-                inverses.append(torch.linalg.inv(operand.to(device=device, dtype=dtype)))
+                try:
+                    inverses.append(torch.linalg.inv(operand.to(device=device, dtype=dtype)))
+                except Exception:
+                    raise NotImplementedError(
+                        f"{type(self).__name__} does not provide a closed-form inverse; "
+                        "use torch.linalg.inv(self(free_params)) instead."
+                    ) from None
 
         return inverses
 

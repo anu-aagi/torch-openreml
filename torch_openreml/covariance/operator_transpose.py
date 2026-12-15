@@ -50,6 +50,7 @@ class Transpose(Operator):
         """
 
         super().__init__(*args, **kwargs)
+        self.allow_operand_inverse_fallback = True
 
         if len(self.operands) != 1:
             raise ValueError("One operand is required")
@@ -86,7 +87,10 @@ class Transpose(Operator):
         :math:`\\symbf{V}^{-1} = (\\symbf{A}^{-1})^\\top`: the operand is
         inverted through its own
         :meth:`~torch_openreml.covariance.matrix.Matrix.manual_inverse` and the
-        result is transposed, so the composite is never inverted densely.
+        result is transposed, so the composite is never inverted densely. When
+        :attr:`allow_operand_inverse_fallback` is ``True``, a direct operand
+        without a closed-form inverse is built and inverted densely instead;
+        the composite is still assembled from the operand inverse.
 
         .. warning::
 

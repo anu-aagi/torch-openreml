@@ -53,6 +53,7 @@ class Product(Operator):
         """
 
         super().__init__(*args, **kwargs)
+        self.allow_operand_inverse_fallback = True
 
         if len(self.operands) != 2:
             raise ValueError("Two operands are required")
@@ -90,7 +91,10 @@ class Product(Operator):
         :math:`\\symbf{V}^{-1} = \\symbf{B}^{-1} \\symbf{A}^{-1}`, with the
         operands inverted in reverse order through their own
         :meth:`~torch_openreml.covariance.matrix.Matrix.manual_inverse`, so the
-        composite is never inverted densely.
+        composite is never inverted densely. When
+        :attr:`allow_operand_inverse_fallback` is ``True``, a direct operand
+        without a closed-form inverse is built and inverted densely instead;
+        the composite is still assembled from the per-operand inverses.
 
         .. warning::
 
