@@ -5,7 +5,7 @@ Neural-Network Variance Functions
 
 In clustered data, the between-cluster variance may vary systematically with cluster-level covariates. For example, clusters with different covariate profiles may exhibit different levels of variability. The standard random-intercept model assumes a common variance :math:`\sigma_G^2` across all clusters, which cannot capture this heterogeneity. This vignette shows how to model cluster-specific variances using a small neural network within the covariance system of ``torch_openreml``.
 
-The construction follows the DeepMEGA design (Prevett, 2026), with variance updates based on the GBMixed score functions (Prevett et al., 2026); see :ref:`references <vig_neural_network_covariance_references>`.
+The construction follows the DeepMEGA design (Prevett, 2026); see :ref:`references <vig_neural_network_covariance_references>`.
 
 The model is a linear mixed model with a random-effect covariance matrix
 
@@ -71,7 +71,7 @@ where :math:`\mathbf{Z} = \mathbf{I}_K \otimes \mathbf{1}_n` and
     torch.set_printoptions(precision=4, sci_mode=False)
 
     from torch_openreml import MixedModelREML
-    from torch_openreml.covariance import ScalarMatrix, SimpleMatrix
+    from torch_openreml.covariance import ScalarMatrix, ModuleMatrix
 
     def simulate(K=2000, n=3, seed=7):
         gen = torch.Generator().manual_seed(seed)
@@ -116,7 +116,7 @@ where :math:`\mathbf{Z} = \mathbf{I}_K \otimes \mathbf{1}_n` and
     torch.set_default_dtype(torch.float64)
 
     from torch_openreml import MixedModelREML
-    from torch_openreml.covariance import ScalarMatrix, SimpleMatrix
+    from torch_openreml.covariance import ScalarMatrix, ModuleMatrix
 
     def simulate(K=2000, n=3, seed=7):
         gen = torch.Generator().manual_seed(seed)
@@ -146,10 +146,10 @@ where :math:`\mathbf{Z} = \mathbf{I}_K \otimes \mathbf{1}_n` and
 
    </details>
 
-The covariance as a ``Matrix``
---------------------------------
+The covariance as a ``ModuleMatrix``
+------------------------------------
 
-The covariance system represents a covariance structure as an object that maps free parameters to a covariance matrix. ``SimpleMatrix`` provides a straightforward way to incorporate a neural network: it passes a flat parameter vector to a callable, which constructs the covariance matrix.
+The covariance system represents a covariance structure as an object that maps free parameters to a covariance matrix. ``ModuleMatrix`` wraps a PyTorch ``torch.nn.Module``: the module's parameters become the covariance free parameters, flattened in ``named_parameters`` order, and its ``forward`` method returns the covariance matrix.
 
 We use a one-hidden-layer network to predict each cluster's variance:
 
@@ -159,77 +159,50 @@ We use a one-hidden-layer network to predict each cluster's variance:
 
 where :math:`W_1 \in \mathbb{R}^{3 \times 2}`, :math:`b_1 \in \mathbb{R}^3`,
 :math:`w_2 \in \mathbb{R}^{1 \times 3}` and :math:`b_2 \in \mathbb{R}`.
-The network has 13 free parameters, stored in a single vector:
 
-.. list-table::
-   :header-rows: 1
-   :widths: 20 20 60
-
-   * - Block
-     - Size
-     - Parameter indices
-   * - :math:`W_1`
-     - 6
-     - ``theta[0:6]``
-   * - :math:`b_1`
-     - 3
-     - ``theta[6:9]``
-   * - :math:`w_2`
-     - 3
-     - ``theta[9:12]``
-   * - :math:`b_2`
-     - 1
-     - ``theta[12]``
-
-The residual covariance is assumed to have a common variance,
-:math:`\mathbf{R} = \sigma_R^2 \mathbf{I}_N`, and can therefore be represented by ``ScalarMatrix(N)``. Its single free parameter is appended to the 13 network parameters, giving 14 variance parameters in total.
+We draw :math:`W_1` and :math:`w_2` independently from :math:`N(0, 0.5^2)` and set both biases to zero. ``ModuleMatrix`` takes its defaults from the module's current parameter values.
 
 .. jupyter-execute::
 
-    from torch.nn.functional import linear, relu
+    from torch import nn
 
-    def G_cov(theta):
-        W1 = theta[0:6].reshape(3, 2)
-        b1 = theta[6:9]
-        w2 = theta[9:12].reshape(1, 3)
-        b2 = theta[12:13]
-        h = relu(linear(Cc, W1, b1))
-        v = linear(h, w2, b2)[:, 0]
-        return torch.diag(torch.exp(v))
+    class VarianceNet(nn.Module):
+        def __init__(self, seed=1, sd=0.5):
+            super().__init__()
+            self.mlp = nn.Sequential(
+                nn.Linear(2, 3),
+                nn.ReLU(),
+                nn.Linear(3, 1),
+            )
+            gen = torch.Generator().manual_seed(seed)
+            for layer in (self.mlp[0], self.mlp[2]):
+                nn.init.normal_(layer.weight, mean=0.0, std=sd, generator=gen)
+                nn.init.zeros_(layer.bias)
 
-The exponential transformation ensures that all predicted variances are strictly positive, without requiring explicit constraints during optimisation. It also prevents variances from reaching zero at finite parameter values.
+        def forward(self, c):
+            v = self.mlp(c).squeeze(-1)
+            return torch.diag(torch.exp(v))
+
+The exponential transformation ensures that all predicted variances are strictly positive, without requiring explicit constraints during optimisation.
 
 Fitting the model
 -----------------
 
-We construct the random-effect design matrix using the Kronecker product :math:`\mathbf{Z} = \mathbf{I}_K \otimes \mathbf{1}_n` and pass the neural network as the ``G`` operand. The fixed-effects component uses the five-column design matrix ``X``, with its coefficients profiled by ``MixedModelREML`` through REML.
-
-We also need to initialise the network parameters. We draw :math:`W_1` and :math:`w_2` independently from :math:`N(0, 0.5^2)`, set both biases to zero, and initialise the residual variance :math:`\sigma_R^2` to one.
-
-
+We construct the random-effect design matrix using the Kronecker product :math:`\mathbf{Z} = \mathbf{I}_K \otimes \mathbf{1}_n` and pass the neural network as the ``G`` operand: ``ModuleMatrix(net, Cc)`` calls the module on the cluster covariates and treats its output as the covariance matrix. The fixed-effects component uses the five-column design matrix ``X``, with its coefficients profiled by ``MixedModelREML`` through REML.
 
 .. jupyter-execute::
 
-    def init_theta(seed, sd=0.5):
-        gen = torch.Generator().manual_seed(seed)
-        return torch.cat([
-            (torch.randn(3, 2, generator=gen) * sd).reshape(-1),
-            torch.zeros(3),
-            (torch.randn(1, 3, generator=gen) * sd).reshape(-1),
-            torch.zeros(1),
-            torch.zeros(1),
-        ])
-
+    G = ModuleMatrix(VarianceNet(), Cc)
     Z = torch.kron(torch.eye(K), torch.ones(n, 1))
-    model = MixedModelREML((Z, SimpleMatrix(13, G_cov)))
+    model = MixedModelREML((Z, G), R=ScalarMatrix(N))
 
-    names, theta = model.optimize(y, X, init_values=init_theta(1), verbose=1)
+    names, theta = model.optimize(y, X, verbose=1)
 
 Non-zero initial weights are important here. If all network weights are initialised to exactly zero, the ReLU network becomes stationary because the hidden-layer gradients vanish. Consequently, optimisation cannot move away from the initial constant-variance model.
 
 .. jupyter-execute::
 
-    Ghat = torch.diag(G_cov(theta[:13]))
+    Ghat = torch.diag(G(theta[:13]))
     corr = torch.corrcoef(torch.stack([Ghat, Gtrue]))[0, 1]
     rmse = torch.sqrt(((Ghat - Gtrue) ** 2).mean())
 
@@ -285,8 +258,9 @@ a higher likelihood does not necessarily imply a more accurate surface:
 
     best = None
     for seed in range(5):
-        model = MixedModelREML((Z, SimpleMatrix(13, G_cov)), R=ScalarMatrix(N))
-        _, theta = model.optimize(y, x=X, init_values=init_theta(seed), max_iter=50)
+        G = ModuleMatrix(VarianceNet(seed), Cc)
+        model = MixedModelREML((Z, G), R=ScalarMatrix(N))
+        _, theta = model.optimize(y, x=X, max_iter=50)
         ll, _ = model.loglik(y, X, theta)
         if best is None or ll > best[0]:
             best = (ll, theta)
@@ -298,7 +272,7 @@ Practical notes
 
 - **Link function.** The exponential function is a natural link for modelling variances. A squared link, :math:`\hat{G}_i = v_i^2`, is also possible, but introduces a boundary at zero and a sign symmetry. In practice, this makes the fit more prone to collapsing to the constant-variance model.
 
-- **Beyond scalar random intercepts.** The same construction extends to higher-dimensional random effects by returning a :math:`q \times q` covariance matrix from the callable. For example, :math:`\operatorname{diag}(\exp(v))` represents :math:`q` independent random effects, while a full covariance matrix can be constructed as :math:`LL^\top`, with :math:`L` parameterised by the network. Because the covariance system composes with other operators, a network can also serve as one operand in a sum or Kronecker product.
+- **Beyond scalar random intercepts.** The same construction extends to higher-dimensional random effects by returning a :math:`q \times q` covariance matrix from the module's ``forward`` method (a 2-D tensor; ``ModuleMatrix`` rejects other shapes). For example, :math:`\operatorname{diag}(\exp(v))` represents :math:`q` independent random effects, while a full covariance matrix can be constructed as :math:`LL^\top`, with :math:`L` parameterised by the network. Because the covariance system composes with other operators, a network can also serve as one operand in a sum or Kronecker product.
 .. _vig_neural_network_covariance_references:
 
 References

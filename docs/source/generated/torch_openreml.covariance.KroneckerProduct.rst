@@ -66,6 +66,7 @@
       ~KroneckerProduct.repr_dict
       ~KroneckerProduct.shape
       ~KroneckerProduct.allow_operand_inverse_fallback
+      ~KroneckerProduct.allow_operand_cholesky_fallback
       ~KroneckerProduct.grad_mode
       ~KroneckerProduct.jacobian_method
       ~KroneckerProduct.jacobian_chunk_size

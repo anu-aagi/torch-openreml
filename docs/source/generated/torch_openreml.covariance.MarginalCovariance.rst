@@ -66,6 +66,7 @@
       ~MarginalCovariance.repr_dict
       ~MarginalCovariance.shape
       ~MarginalCovariance.allow_operand_inverse_fallback
+      ~MarginalCovariance.allow_operand_cholesky_fallback
       ~MarginalCovariance.grad_mode
       ~MarginalCovariance.jacobian_method
       ~MarginalCovariance.jacobian_chunk_size

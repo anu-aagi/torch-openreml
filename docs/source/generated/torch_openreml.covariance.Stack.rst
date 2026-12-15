@@ -66,6 +66,7 @@
       ~Stack.repr_dict
       ~Stack.shape
       ~Stack.allow_operand_inverse_fallback
+      ~Stack.allow_operand_cholesky_fallback
       ~Stack.grad_mode
       ~Stack.jacobian_method
       ~Stack.jacobian_chunk_size

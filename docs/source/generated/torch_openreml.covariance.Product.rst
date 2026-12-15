@@ -66,6 +66,7 @@
       ~Product.repr_dict
       ~Product.shape
       ~Product.allow_operand_inverse_fallback
+      ~Product.allow_operand_cholesky_fallback
       ~Product.grad_mode
       ~Product.jacobian_method
       ~Product.jacobian_chunk_size

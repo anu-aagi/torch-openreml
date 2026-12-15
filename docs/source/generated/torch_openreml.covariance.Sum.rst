@@ -66,6 +66,7 @@
       ~Sum.repr_dict
       ~Sum.shape
       ~Sum.allow_operand_inverse_fallback
+      ~Sum.allow_operand_cholesky_fallback
       ~Sum.grad_mode
       ~Sum.jacobian_method
       ~Sum.jacobian_chunk_size
