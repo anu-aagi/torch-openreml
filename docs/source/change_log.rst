@@ -1,12 +1,23 @@
 Changelog
 =========
 
-1.1.0 (unreleased)
-------------------
+1.1.0 (2026-11-29) — GitHub release (e1893e3)
+---------------------------------------------
+
+An example-data, documentation and covariance-system release published on
+GitHub.
 
 New features
 ~~~~~~~~~~~~
 
+* ``torch_openreml.example_data.load_wheat_marker_100`` loads
+  ``wheat_marker_100.csv``, a matrix of 100 genotypes by 17,114 markers. The
+  allele scores are coded ``(AA, AB, BB) = (1, 0, -1)``, the continuous imputed
+  values are kept alongside them, and every cell lies in ``[-1, 1]`` with no
+  missing entries, so the matrix multiplies directly into the VanRaden kernels
+  :math:`K_1 = ZZ^\top / d` and :math:`K_2 = K_1 \odot K_1` used by the kernel
+  vignette. The data are redistributed under CC BY 4.0, with the attribution
+  and the list of modifications on the Example Datasets page.
 * ``ModuleMatrix``, a ``Matrix`` backed by a ``torch.nn.Module``, exported from
   ``torch_openreml.covariance``. The module's parameters are flattened in
   ``named_parameters()`` order, row-major within each parameter, and become the
@@ -77,6 +88,16 @@ Bug fixes
 Documentation
 ~~~~~~~~~~~~~
 
+* Added eight vignettes covering the matrix and operator interfaces, random
+  intercepts, random slopes, random effects with a known covariance, linear and
+  quadratic kernel models, nonlinear design matrices, and neural-network
+  variance functions.
+* Reworked ``docs/source/vig/vig_factor_analysis.rst`` around a balanced and an
+  unbalanced fit of the simulated FA(2) trial, and extended the comparison to
+  the untested-cell BLUPs and the choice of factor count.
+* The Example Datasets page now documents ``fa_met``, ``fa_met_params`` and
+  ``load_wheat_marker_100`` alongside ``john_alpha``, with their columns,
+  shapes, dtypes, generating values and provenance.
 * The matrix vignette now documents ``manual_cholesky``, the composition of
   Cholesky factors through operators, and both operand-fallback flags.
 * The neural-network covariance vignette was rewritten around ``ModuleMatrix``:
@@ -103,38 +124,6 @@ Testing
   short-circuiting, the residual ridge and manual-Cholesky selection.
 * Removed the CUDA-only tests from
   ``tests/covariance/transform/test_transform_exp.py``.
-
-1.0.1 (2026-11-29) — GitHub release (e1893e3)
----------------------------------------------
-
-An example-data and documentation release published on GitHub; the library API
-is unchanged since ``1.0.0``.
-
-New features
-~~~~~~~~~~~~
-
-* ``torch_openreml.example_data.load_wheat_marker_100`` loads
-  ``wheat_marker_100.csv``, a matrix of 100 genotypes by 17,114 markers. The
-  allele scores are coded ``(AA, AB, BB) = (1, 0, -1)``, the continuous imputed
-  values are kept alongside them, and every cell lies in ``[-1, 1]`` with no
-  missing entries, so the matrix multiplies directly into the VanRaden kernels
-  :math:`K_1 = ZZ^\top / d` and :math:`K_2 = K_1 \odot K_1` used by the kernel
-  vignette. The data are redistributed under CC BY 4.0, with the attribution
-  and the list of modifications on the Example Datasets page.
-
-Documentation
-~~~~~~~~~~~~~
-
-* Added eight vignettes covering the matrix and operator interfaces, random
-  intercepts, random slopes, random effects with a known covariance, linear and
-  quadratic kernel models, nonlinear design matrices, and neural-network
-  variance functions.
-* Reworked ``docs/source/vig/vig_factor_analysis.rst`` around a balanced and an
-  unbalanced fit of the simulated FA(2) trial, and extended the comparison to
-  the untested-cell BLUPs and the choice of factor count.
-* The Example Datasets page now documents ``fa_met``, ``fa_met_params`` and
-  ``load_wheat_marker_100`` alongside ``john_alpha``, with their columns,
-  shapes, dtypes, generating values and provenance.
 
 1.0.0 (2026-11-20)
 ------------------
