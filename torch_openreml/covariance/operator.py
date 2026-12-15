@@ -754,7 +754,9 @@ class Operator(Matrix):
         :class:`~torch_openreml.covariance.matrix.Matrix` operand is never
         built here, so an analytic factor — or a nested operator's own
         structured factor — is used instead of factorising the operand
-        densely.
+        densely. Any exception from an operand's ``manual_cholesky``, or from
+        factorising a fixed tensor operand, is reported as
+        :class:`NotImplementedError`.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or
@@ -770,8 +772,9 @@ class Operator(Matrix):
             ValueError: If ``free_params`` is not a 1D tensor or has the
                 wrong length, or if ``free_params`` is a dict with missing
                 or unexpected keys.
-            NotImplementedError: If a :class:`Matrix` operand has no
-                closed-form Cholesky factor of its own.
+            NotImplementedError: If a :class:`Matrix` operand's
+                ``manual_cholesky`` raises, or if a fixed tensor operand
+                cannot be factorised.
 
         Example:
             .. jupyter-execute::
@@ -796,9 +799,21 @@ class Operator(Matrix):
                 operand_params = free_params[0:operand.num_free_params]
                 free_params = free_params[operand.num_free_params:]
 
-                factors.append(operand.manual_cholesky(operand_params))
+                try:
+                    factors.append(operand.manual_cholesky(operand_params))
+                except Exception:
+                    raise NotImplementedError(
+                        f"{type(self).__name__} does not provide a closed-form Cholesky factor; "
+                        "use torch.linalg.cholesky(self(free_params)) instead."
+                    ) from None
             else:
-                factors.append(torch.linalg.cholesky(operand.to(device=device, dtype=dtype)))
+                try:
+                    factors.append(torch.linalg.cholesky(operand.to(device=device, dtype=dtype)))
+                except Exception:
+                    raise NotImplementedError(
+                        f"{type(self).__name__} does not provide a closed-form Cholesky factor; "
+                        "use torch.linalg.cholesky(self(free_params)) instead."
+                    ) from None
 
         return factors
 
