@@ -216,19 +216,21 @@ relies on the closed form documents the square-operand precondition in its docst
 The factorisation sibling of `operands_manual_inverse`: it splits `free_params` into per-operand slices and
 factors each operand. A `Matrix` operand is factored through its own `manual_cholesky`, so an analytic
 factor — or a nested operator's structured factor — replaces a dense factorisation of that operand; a
-fixed `torch.Tensor` operand is cast to the resolved dtype and device and factorised directly. Because
-`manual_cholesky` is opt-in and the base class raises, an operand with no closed form makes the whole
-helper raise `NotImplementedError` rather than silently falling back to a dense factorisation.
+fixed `torch.Tensor` operand is cast to the resolved dtype and device and factorised directly. Any
+failure from an operand's `manual_cholesky` or from factorising a fixed tensor operand is reported as
+`NotImplementedError`; there is no dense per-operand fallback.
 
 The load-bearing design constraint is again that no operand value is built here, and squareness or
-positive-definiteness is likewise not checked: an operand that cannot be factored raises from its own
-`manual_cholesky`, and each operator that relies on the closed form documents the precondition in its
-docstring instead.
+positive-definiteness is also not checked: an operand that cannot be factored raises from its own
+`manual_cholesky` (or from `torch.linalg.cholesky` for a fixed tensor), and each operator that relies on
+the closed form documents the precondition in its docstring instead.
 
 - Returns one factor per operand, in `operands` order
 - A `Matrix` operand's own `manual_cholesky` is called, and its `__call__` is never called
-- An operand with no closed form raises `NotImplementedError`, propagated unchanged from the operand
-- A fixed tensor operand is factorised directly, following the resolved dtype and device
+- Any exception from a `Matrix` operand's `manual_cholesky` becomes a `NotImplementedError` from the
+  helper; the original exception is dropped
+- A fixed tensor operand is factorised directly, following the resolved dtype and device; a failure is
+  reported as `NotImplementedError`
 - The argument contract is the one `operands_grad` promises: `None` means the defaults, a dict of free
   parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each
   raise
@@ -728,6 +730,8 @@ class TestOperatorOperandsCholesky:
 
 The remaining tests in the class are:
 
+- `test_any_manual_cholesky_error_raises_not_implemented`
+- `test_fixed_tensor_factorisation_failure_raises_not_implemented`
 - `test_tensor_operand_factorised_directly`
 - `test_tensor_operand_follows_input_dtype`
 - `test_uses_default_free_params`
@@ -760,7 +764,7 @@ Do not need to execute.
 - **Cache control recurses, the `cache` flag does not.** `disable_cache` / `enable_cache` are the operand-tree operations: they flip the flag on every descendant and clear every cache below. Assigning `op.cache = False` directly gates only the operator's own `set_intermediates` / `get_intermediates` and leaves the operands caching. Both behaviours are deliberate; the methods are what a caller means by "nothing in this composite caches".
 - **`operands_manual_inverse` must not build the operands it inverts on the normal path.** Calling `operand(operand_params)` to get a value would be a double cost: for an operand with a closed-form inverse it rebuilds the matrix the closed form avoids, and for an operand without one `Matrix.manual_inverse` raises instead, so the build buys nothing when fallback is disabled. The `StubMatrix` counters pin both halves: `manual_inverse_count == 1`, `call_count == 0`. The opt-in `allow_operand_inverse_fallback` path is the deliberate exception: it builds only the direct operand whose `manual_inverse` raised, and only when the flag is `True`.
 - **No squareness check in `operands_manual_inverse`.** An operand that cannot be inverted raises `NotImplementedError`: with the flag `False`, any exception from an operand's `manual_inverse` is normalized to `NotImplementedError`; with the flag `True`, the dense fallback is attempted and its failure is normalized the same way. A rectangular operand therefore ends as `NotImplementedError` rather than a bare torch error. The base helper therefore has no `None` marker for non-invertible operands, unlike `operands_grad`'s `None` for operands with no free parameters, and each closed-form operator states the square-operand precondition in a docstring warning rather than branching on shape at runtime.
-- **`operands_manual_cholesky` mirrors the inverse helper, including its lack of a fallback.** It builds no operand value (`call_count == 0`), calls the operand's own `manual_cholesky` (`manual_cholesky_count == 1`), and propagates the operand's `NotImplementedError` unchanged. Squareness and positive-definiteness are not checked here either: a rectangular fixed tensor raises `RuntimeError` from `torch.linalg.cholesky`, and an operand without a closed-form factor raises `NotImplementedError`. The helpers are the only place the sequence is split; each operator states its precondition in a docstring warning.
+- **`operands_manual_cholesky` mirrors the inverse helper's error normalization without a fallback.** It builds no operand value (`call_count == 0`), calls the operand's own `manual_cholesky` (`manual_cholesky_count == 1`), and normalizes any exception from that call — as well as any failure factorising a fixed tensor operand — to `NotImplementedError` with `"{operator} does not provide a closed-form Cholesky factor; use torch.linalg.cholesky(self(free_params)) instead."` Squareness and positive-definiteness are not checked; those failures are normalized the same way. The helper still does not build operand values on the normal path; parameter-contract errors remain `TypeError`/`ValueError`. The helpers are the only place the sequence is split; each operator states its precondition in a docstring warning.
 
 ---
 
@@ -781,5 +785,5 @@ Do not need to execute.
 | `grad_tree` | 17 |
 | Cache control | 5 |
 | `operands_manual_inverse` | 14 |
-| `operands_manual_cholesky` | 9 |
-| **Total** | **142** |
+| `operands_manual_cholesky` | 11 |
+| **Total** | **144** |

@@ -72,6 +72,14 @@ class BrokenManualInverseMatrix(StubMatrix):
         raise RuntimeError("manual inverse failed")
 
 
+class BrokenManualCholeskyMatrix(StubMatrix):
+    """Matrix operand whose closed-form Cholesky factor raises a generic error."""
+
+    def manual_cholesky(self, free_params=None):
+        self.manual_cholesky_count += 1
+        raise RuntimeError("manual cholesky failed")
+
+
 class SingularManualInverseMatrix(StubMatrix):
     """Matrix operand whose closed-form inverse fails and whose value is singular."""
 
@@ -1019,6 +1027,22 @@ class TestOperatorOperandsCholesky:
         op = Sum(a=Sum(ScalarMatrix(2), ScalarMatrix(2)), b=ScalarMatrix(2))
         with pytest.raises(NotImplementedError, match="closed-form Cholesky factor"):
             op.operands_manual_cholesky(torch.tensor([0.0, 0.5, 0.0]))
+
+    def test_any_manual_cholesky_error_raises_not_implemented(self):
+        stub = BrokenManualCholeskyMatrix()
+        op = Sum(a=stub, b=ScalarMatrix(2))
+        with pytest.raises(
+            NotImplementedError, match="does not provide a closed-form Cholesky factor"
+        ):
+            op.operands_manual_cholesky(torch.tensor([0.5]))
+        assert stub.manual_cholesky_count == 1
+
+    def test_fixed_tensor_factorisation_failure_raises_not_implemented(self):
+        op = Sum(a=ScalarMatrix(2), b=torch.tensor([[1.0, 2.0], [2.0, 1.0]]))
+        with pytest.raises(
+            NotImplementedError, match="does not provide a closed-form Cholesky factor"
+        ):
+            op.operands_manual_cholesky(torch.tensor([0.5]))
 
     def test_does_not_build_matrix_operands(self):
         stub = StubMatrix()
