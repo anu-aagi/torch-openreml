@@ -34,6 +34,14 @@ class MinimalOperator(Operator):
             return None, []
 
 
+class FallbackOperator(MinimalOperator):
+    """Concrete Operator that opts into dense operand-inverse fallback."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.allow_operand_inverse_fallback = True
+
+
 class StubMatrix(Matrix):
     """Matrix operand stub recording how the operand helpers consume it."""
 
@@ -54,6 +62,26 @@ class StubMatrix(Matrix):
     def manual_cholesky(self, free_params=None):
         self.manual_cholesky_count += 1
         return torch.tensor([[2.0, 0.0], [1.0, 3.0]])
+
+
+class BrokenManualInverseMatrix(StubMatrix):
+    """Matrix operand whose closed-form inverse raises a generic error."""
+
+    def manual_inverse(self, free_params=None):
+        self.manual_inverse_count += 1
+        raise RuntimeError("manual inverse failed")
+
+
+class SingularManualInverseMatrix(StubMatrix):
+    """Matrix operand whose closed-form inverse fails and whose value is singular."""
+
+    def __call__(self, free_params=None):
+        self.call_count += 1
+        return torch.zeros((2, 2))
+
+    def manual_inverse(self, free_params=None):
+        self.manual_inverse_count += 1
+        raise RuntimeError("manual inverse failed")
 
 
 class TestOperatorConstructor:
@@ -881,8 +909,57 @@ class TestOperatorOperandsInverse:
 
     def test_raises_when_operand_has_no_closed_form(self):
         op = Sum(a=Sum(ScalarMatrix(2), ScalarMatrix(2)), b=ScalarMatrix(2))
-        with pytest.raises(NotImplementedError, match="closed-form inverse"):
+        with pytest.raises(NotImplementedError, match="does not provide a closed-form inverse"):
             op.operands_manual_inverse(torch.tensor([0.0, 0.5, 0.0]))
+
+    def test_allow_operand_inverse_fallback_defaults_false(self):
+        op = Sum(ScalarMatrix(2), ScalarMatrix(2))
+        assert op.allow_operand_inverse_fallback is False
+        assert "allow_operand_inverse_fallback" in op.__dict__
+
+    def test_fallback_inverts_unstructured_operand_densely(self, monkeypatch):
+        calls = []
+        real_inv = torch.linalg.inv
+
+        def counting_inv(a):
+            calls.append(a)
+            return real_inv(a)
+
+        monkeypatch.setattr(torch.linalg, "inv", counting_inv)
+        op = FallbackOperator(
+            a=Sum(ScalarMatrix(2), ScalarMatrix(2)),
+            b=ScalarMatrix(2),
+        )
+        free_params = torch.tensor([0.0, 0.5, 0.0])
+        inverses = op.operands_manual_inverse(free_params)
+        expected = real_inv(op.operands["a"](free_params[:2]))
+        assert torch.allclose(inverses[0], expected)
+        assert torch.allclose(inverses[1], ScalarMatrix(2).manual_inverse(free_params[2:]))
+        assert len(calls) == 1
+        assert calls[0].shape == (2, 2)
+
+    def test_fallback_catches_any_manual_inverse_error(self):
+        stub = BrokenManualInverseMatrix()
+        op = FallbackOperator(a=stub, b=ScalarMatrix(2))
+        inverses = op.operands_manual_inverse(torch.tensor([0.5]))
+        expected = torch.linalg.inv(torch.tensor([[1.0, 2.0], [3.0, 4.0]]))
+        assert torch.allclose(inverses[0], expected)
+        assert stub.call_count == 1
+
+    def test_without_fallback_any_manual_inverse_error_raises_not_implemented(self):
+        stub = BrokenManualInverseMatrix()
+        op = MinimalOperator(a=stub, b=ScalarMatrix(2))
+        with pytest.raises(NotImplementedError, match="does not provide a closed-form inverse"):
+            op.operands_manual_inverse(torch.tensor([0.5]))
+        assert stub.call_count == 0
+
+    def test_fallback_dense_failure_raises_not_implemented(self):
+        op = FallbackOperator(
+            a=SingularManualInverseMatrix(),
+            b=ScalarMatrix(2),
+        )
+        with pytest.raises(NotImplementedError, match="does not provide a closed-form inverse"):
+            op.operands_manual_inverse(torch.tensor([0.5]))
 
     def test_does_not_build_matrix_operands(self):
         stub = StubMatrix()

@@ -137,9 +137,30 @@ class TestKroneckerProduct:
         op.manual_inverse(torch.tensor([0.5, 0.0, 1.0]))
         assert calls == []
 
+    def test_allow_operand_inverse_fallback_enabled(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=ScalarMatrix(2))
+        assert op.allow_operand_inverse_fallback is True
+
+    def test_manual_inverse_falls_back_for_unstructured_operand(self, monkeypatch):
+        calls = []
+        real_inv = torch.linalg.inv
+
+        def counting_inv(a):
+            calls.append(a)
+            return real_inv(a)
+
+        monkeypatch.setattr(torch.linalg, "inv", counting_inv)
+        op = KroneckerProduct(a=ScalarMatrix(2), b=Sum(ScalarMatrix(2), ScalarMatrix(2)))
+        free_params = torch.tensor([0.0, 0.0, 0.5])
+        inverse = op.manual_inverse(free_params)
+        expected = real_inv(op(free_params))
+        assert torch.allclose(inverse, expected, atol=1e-6)
+        assert len(calls) == 1
+        assert calls[0].shape == (2, 2)
+
     def test_manual_inverse_rectangular_operand_raises(self):
         op = KroneckerProduct(a=ScalarMatrix(2), b=torch.ones(2, 3))
-        with pytest.raises(RuntimeError):
+        with pytest.raises(NotImplementedError):
             op.manual_inverse(torch.tensor([0.5]))
 
     def test_manual_inverse_uses_default_free_params(self):
@@ -200,9 +221,7 @@ class TestKroneckerProduct:
         assert torch.allclose(factor @ factor.T, op(free_params), atol=1e-6)
 
     def test_manual_cholesky_with_tensor_operand(self):
-        # A 1x1 fixed factor is contiguous, so this exercises the fixed-tensor
-        # branch without tripping the torch.kron non-contiguous-input bug.
-        op = KroneckerProduct(a=torch.tensor([[2.0]]), b=ScalarMatrix(2))
+        op = KroneckerProduct(a=torch.tensor([[2.0, 0.5], [0.5, 3.0]]), b=ScalarMatrix(2))
         free_params = torch.tensor([0.5])
         assert torch.allclose(op.manual_cholesky(free_params), torch.linalg.cholesky(op(free_params)), atol=1e-6)
 

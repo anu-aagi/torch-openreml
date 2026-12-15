@@ -65,13 +65,17 @@ The old `map_theta_to_v` / `map_theta_to_dv` methods no longer exist; `__call__`
 
 `KroneckerProduct` overrides the raising base with the closed form `V⁻¹ = A⁻¹ ⊗ B⁻¹`: each operand is
 inverted through its own path and the two results are combined with `torch.kron`, instead of inverting the
-`(mp) × (mp)` composite densely.
+`(mp) × (mp)` composite densely. `allow_operand_inverse_fallback` is `True` on this class instance, so a direct
+operand whose `manual_inverse` raises any exception is built and inverted densely before being combined by
+`torch.kron`; the composite is still assembled from the per-operand inverses.
 
 - Agrees with `torch.linalg.inv(op(free_params))`
 - Is exactly `torch.kron(A.manual_inverse(...), B.manual_inverse(...))`, in operand order
 - `op.manual_inverse(free_params) @ op(free_params)` is the identity
-- The composite is never inverted densely: `torch.linalg.inv` is not called
-- A rectangular operand raises (the composite is singular)
+- The composite is never inverted densely: `torch.linalg.inv` is not called when every operand has a
+  closed-form inverse
+- A direct operand whose `manual_inverse` raises any exception is built and inverted densely when the flag is `True`
+- A rectangular operand raises `NotImplementedError` (the composite is singular; the dense fallback failure is normalized)
 - The argument contract is not bypassed: `None` means the defaults, a dict means the same as the flat
   tensor, and a non-tensor, a wrong-length vector and a bad dict each raise
 - dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
@@ -367,9 +371,9 @@ Do not need to execute.
 - **Kronecker order**: `A ⊗ B` means each element of A is multiplied by the full B matrix. The order matters — `A ⊗ B ≠ B ⊗ A` in general. The first operand is the "outer" matrix.
 - **`manual_inverse` keeps the same operand order as the forward pass**: `(A ⊗ B)⁻¹ = A⁻¹ ⊗ B⁻¹` does *not* reverse the operands, unlike `Product`, whose inverse does. A copy-pasted reversed implementation would still produce a square matrix of the right shape, so the operand-inverse test compares against `torch.kron(A.manual_inverse(...), B.manual_inverse(...))` built explicitly from the operands rather than from the implementation.
 - **The saving is structural, not incidental**: the `(mp) × (mp)` inverse is never formed. The monkeypatched-`torch.linalg.inv` test asserts the dense inverse is not called at all, which a fallback through `__call__` would fail.
-- **A rectangular operand makes the composite singular, not just malformed**: `rank(A ⊗ B) = rank(A)·rank(B) ≤ m·q < m·p` when B is `(q, p)` with `q < p`, so there is no square-composite corner case here (unlike `Product`). The override does no shape check of its own, so the failure comes from the operand's own inverse as `RuntimeError: linalg.inv: A must be batches of square matrices...`; the test matches `RuntimeError` only, not the wording.
+- **A rectangular operand makes the composite singular, not just malformed**: `rank(A ⊗ B) = rank(A)·rank(B) ≤ m·q < m·p` when B is `(q, p)` with `q < p`, so there is no square-composite corner case here (unlike `Product`). The override does no shape check of its own, so the operand's own inverse or dense fallback fails and the helper reports `NotImplementedError`; the test matches `NotImplementedError` only, not the wording.
 - **`manual_cholesky` needs non-degenerate operands**: a Cholesky factor exists only when both operands are square positive definite. `rank(A ⊗ B) = rank(A)·rank(B)`, so a singular or rectangular operand makes the composite non-PD, and the override does no shape check of its own — the failure comes from the operand's own factor as `RuntimeError: linalg.cholesky: ... must be batches of square matrices...` (the test matches `RuntimeError` only, not the wording). An operand with no closed-form factor (`Sum`) raises `NotImplementedError` from `Matrix.manual_cholesky` before any factorisation.
-- **`torch.kron` rejects some non-contiguous layouts (PyTorch bug)**: `torch.linalg.cholesky` may return a transposed layout (observed stride `(1, 2)` and `is_contiguous() == False` on CPU), and `torch.kron` can then raise `RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.` The operator intentionally does **not** call `.contiguous()`: this is a PyTorch bug (pytorch/pytorch#185650), not this library's responsibility. The fixed-tensor operand test uses a 1×1 fixed tensor, whose factor is contiguous, so it exercises the fixed-tensor branch without tripping that bug; other `torch.kron` calls in the class are similarly exposed.
+- **`torch.kron` rejects some non-contiguous layouts (PyTorch bug)**: `torch.linalg.cholesky` and `torch.linalg.inv` may return a transposed layout (observed stride `(1, 2)` and `is_contiguous() == False` on CPU), and `torch.kron` can then raise `RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.` Every `torch.kron` call in this operator now passes both inputs through `.contiguous()` (forward values, inverse fallbacks, Cholesky factors, and gradient terms); `.contiguous()` is a no-op for already-contiguous tensors. The dense operand-inverse fallback and fixed-tensor Cholesky tests use 2×2 operands so the factorization paths are exercised with non-trivial layouts.
 - **The saving is structural, not incidental (factorisation)**: the `(mp) × (mp)` factor is never formed densely; the monkeypatched-`torch.linalg.cholesky` test asserts the dense factorisation is not called at all, which a fallback through `__call__` would fail. As with the inverse, the operand order is preserved: `(A ⊗ B)`'s lower factor is `L_A ⊗ L_B`, not `L_B ⊗ L_A`.
 
 ---
@@ -386,6 +390,6 @@ Do not need to execute.
 | All-fixed | 1 |
 | Intermediate caching | 1 |
 | repr | 1 |
-| `manual_inverse` override | 11 |
+| `manual_inverse` override | 13 |
 | `manual_cholesky` override | 13 |
-| **Total** | **39** |
+| **Total** | **41** |

@@ -1,7 +1,7 @@
 import torch
 import math
 import pytest
-from torch_openreml.covariance import BlockDiagonal, ScalarMatrix, DiagonalMatrix, IdentityMatrix
+from torch_openreml.covariance import BlockDiagonal, ScalarMatrix, DiagonalMatrix, IdentityMatrix, Sum
 from torch_openreml.covariance.matrix import Matrix
 
 
@@ -161,9 +161,30 @@ class TestBlockDiagonal:
         op.manual_inverse(torch.tensor([0.5, 0.0, 0.5, 1.0]))
         assert calls == []
 
+    def test_allow_operand_inverse_fallback_enabled(self):
+        op = BlockDiagonal(ScalarMatrix(2), ScalarMatrix(2))
+        assert op.allow_operand_inverse_fallback is True
+
+    def test_manual_inverse_falls_back_for_unstructured_operand(self, monkeypatch):
+        calls = []
+        real_inv = torch.linalg.inv
+
+        def counting_inv(a):
+            calls.append(a)
+            return real_inv(a)
+
+        monkeypatch.setattr(torch.linalg, "inv", counting_inv)
+        op = BlockDiagonal(ScalarMatrix(2), Sum(ScalarMatrix(2), ScalarMatrix(2)))
+        free_params = torch.tensor([0.0, 0.0, 0.5])
+        inverse = op.manual_inverse(free_params)
+        expected = real_inv(op(free_params))
+        assert torch.allclose(inverse, expected, atol=1e-6)
+        assert len(calls) == 1
+        assert calls[0].shape == (2, 2)
+
     def test_manual_inverse_rectangular_operand_raises(self):
         op = BlockDiagonal(ScalarMatrix(2), torch.ones(2, 3))
-        with pytest.raises(RuntimeError):
+        with pytest.raises(NotImplementedError):
             op.manual_inverse(torch.tensor([0.5]))
 
     def test_manual_inverse_uses_default_free_params(self):

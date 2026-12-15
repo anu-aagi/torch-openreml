@@ -89,14 +89,17 @@ Ensure correct transpose evaluation for square and rectangular operands, correct
 
 `Transpose` overrides the raising base with the closed form `V⁻¹ = (A⁻¹)ᵀ`: the operand is inverted through its
 own path (so a structured operand keeps its structured inverse) and the result is transposed, instead of
-inverting the composite densely.
+inverting the composite densely. `allow_operand_inverse_fallback` is `True` on this class instance, so a direct
+operand with no closed-form inverse is built and inverted densely before the transpose; the composite is
+still assembled from the operand inverse.
 
 - Agrees with `torch.linalg.inv(op(free_params))`
 - Is exactly the operand's own inverse transposed, `AR1Matrix(2).manual_inverse(free_params).T`
 - `op(free_params) @ op.manual_inverse(free_params)` is the identity
-- The composite is never inverted densely: `torch.linalg.inv` is not called
+- The composite is never inverted densely: `torch.linalg.inv` is not called when the operand has a
+  closed-form inverse
 - A nested operand (`Product`) is handled the same way, by value
-- An operand without a closed form raises `NotImplementedError`, since `op` has no inverse then
+- A direct operand whose `manual_inverse` raises any exception is built and inverted densely when the flag is `True`
 - The argument contract is not bypassed: `None` means the defaults, a dict means the same as the flat
   tensor, and a non-tensor, a wrong-length vector and a bad dict each raise
 - dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
@@ -258,7 +261,7 @@ class TestTranspose:
     def test_manual_inverse_operand_without_closed_form_raises(self):
         op = Transpose(a=LowerTriangularMatrix(3, 2))
         free_params = torch.tensor([0.0, 0.5, 1.0, 0.2, -0.3])
-        with pytest.raises(NotImplementedError, match="closed-form inverse"):
+        with pytest.raises(NotImplementedError, match="does not provide a closed-form inverse"):
             op.manual_inverse(free_params)
 
     def test_manual_inverse_uses_default_free_params(self):
@@ -561,8 +564,8 @@ Do not need to execute.
 - **The sandwich equivalence is the operator's reason to exist**: `Product(Z, Product(G, Transpose(Z)))` reproduces `CovariancePropagation(z=Z, g=G)` in values and gradients. Note the parameter *names* differ between the two forms (`b/a/sigma^2_0` for the sandwich vs `g/sigma^2_0` for the propagation operator), so only values and gradient tensors are compared — a user switching forms gets equivalent numerics under different names.
 - **Caching stores `a` and `v` but `manual_grad` does not use the cache**: there are no cross terms, so the gradient is just the operand's Jacobian transposed. The `"a"` entry keeps the cache shape consistent with the sibling operators and serves the forward/auto path.
 - **The `manual_inverse` override transposes with `.T`, not `.mT`**: the operand's `manual_inverse` returns a 2D matrix, so a plain `.T` is correct; `.mT` (the batched last-two-axes transpose that `manual_grad` needs for its 3D Jacobian) would only be equivalent here by accident of dimensionality and would signal support for a batched operand that this operator does not have. The test pins `.T` by comparing against the operand's own inverse transposed with `.T`.
-- **`manual_inverse` inherits the operand's requirement for a closed form**: the override does no shape check of its own, so an operand that has no `manual_inverse` of its own (`LowerTriangularMatrix(3, 2)`) fails inside the operand's `manual_inverse` with `NotImplementedError`. The test matches `NotImplementedError` only, not the message wording.
-- **The `manual_inverse` path must not go through `__call__`**: a fallback that inverted `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.inv` test is what pins the closed form; it asserts the dense inverse is not called at all.
+- **`manual_inverse` inherits the operand's requirement for a closed form, with opt-in dense fallback**: the override does no shape check of its own. Because `allow_operand_inverse_fallback` is `True`, an operand whose `manual_inverse` raises any exception (`LowerTriangularMatrix(3, 2)` has no closed form) is built and inverted densely; its rectangular shape fails in `torch.linalg.inv`, and the helper reports `NotImplementedError`.
+- **The `manual_inverse` path must not go through `__call__` on the normal path**: a fallback that inverted `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.inv` test is what pins the closed form; it asserts the dense inverse is not called at all when the operand has a closed-form inverse. The opt-in flag intentionally adds a dense inverse only for a direct operand whose `manual_inverse` raises any exception; the composite still assembles from the per-operand inverse.
 - **`manual_cholesky` delegates without a pre-check**: the operand's own closed-form factor is the guarantee, not a pre-check. Because its factor `L` satisfies `L @ L.T = A`, the operand's matrix is square, symmetric and positive definite, so `V = Aᵀ = A` and `L` factors the composite. The override therefore just forwards `operands_manual_cholesky` and returns the operand's factor; a fallback to dense factorisation is pinned by the monkeypatched `torch.linalg.cholesky` test. An operand without a closed-form factor propagates `NotImplementedError` (tested with `EqualEntryMatrix(2)`).
 - **No shape or symmetry guard to test**: because the factor's existence implies the operand is square and symmetric, a non-square or asymmetric operand has no closed-form factor and fails inside the operand's `manual_cholesky` with `NotImplementedError`; there is no `ValueError` path of `Transpose`'s own.
 
@@ -584,6 +587,6 @@ Do not need to execute.
 | Dtype / device | 4 |
 | Tree integration | 4 |
 | Composition | 2 |
-| `manual_inverse` override | 12 |
+| `manual_inverse` override | 14 |
 | `manual_cholesky` override | 12 |
-| **Total** | **57** |
+| **Total** | **59** |

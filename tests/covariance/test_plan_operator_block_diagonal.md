@@ -76,7 +76,9 @@ The old `map_theta_to_v` / `map_theta_to_dv` methods no longer exist; `__call__`
 
 `BlockDiagonal` overrides the raising base with the closed form `V⁻¹ = blockdiag(V₀⁻¹, V₁⁻¹, …)`: each
 operand is inverted through its own path and the results are reassembled block diagonally, instead of
-inverting the whole composite densely.
+inverting the whole composite densely. `allow_operand_inverse_fallback` is `True` on this class instance, so a
+direct operand with no closed-form inverse is built and inverted densely; the composite is still assembled
+from the per-operand inverses.
 
 - Agrees with `torch.linalg.inv(op(free_params))`
 - Is exactly `torch.block_diag` of the operand inverses, in operand order
@@ -84,8 +86,9 @@ inverting the whole composite densely.
   exactly zero
 - Three operands and a nested operand (`BlockDiagonal` inside `BlockDiagonal`) are handled the same way
 - A fixed tensor operand is inverted directly
-- The composite is never inverted densely: `torch.linalg.inv` is not called
-- A rectangular operand raises (`RuntimeError` from the operand's own inverse)
+- The composite is never inverted densely: `torch.linalg.inv` is not called when every operand has a closed-form inverse
+- A direct operand whose `manual_inverse` raises any exception is built and inverted densely when the flag is `True`
+- A rectangular operand raises `NotImplementedError` (from the operand's own inverse or dense fallback)
 - The argument contract is not bypassed: `None` means the defaults, a dict means the same as the flat
   tensor, and a non-tensor, a wrong-length vector and a bad dict each raise
 - dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
@@ -416,8 +419,8 @@ Do not need to execute.
 - **Non-square operands**: The code tracks `row_offsets` and `col_offsets` separately, allowing non-square blocks. Tests should verify this works correctly.
 - **Gradient zeros outside block**: Each operand's gradient should only affect its own block region; all other regions must be exactly zero.
 - **Offset calculation**: `v_groups` is computed in `build_operands` (which evaluates operands), then offsets are computed by iterating over the result shapes. The offsets might be recomputed each time `_get_or_build_intermediates` is called — but they're cached after first computation.
-- **`manual_inverse` requires square blocks, unlike the forward pass**: the forward pass tracks `row_offsets` and `col_offsets` separately and happily assembles non-square blocks, but a block diagonal matrix has an inverse only when every block is square (and invertible). The override does no shape check of its own, so `BlockDiagonal(ScalarMatrix(2), torch.ones(2, 3))` fails inside the rectangular block's own inverse with `RuntimeError: linalg.inv: A must be batches of square matrices...`. The test matches `RuntimeError` only, not the message wording, so it does not pin torch's exact phrasing.
-- **The `manual_inverse` path must not go through `__call__`**: a fallback that inverted `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.inv` test is what pins the closed form; it asserts the dense inverse is not called at all. This matters more here than for the other operators, since the whole point of the block-diagonal form is to trade one `n³` inversion for a sum of `n_i³` ones.
+- **`manual_inverse` requires square blocks, unlike the forward pass**: the forward pass tracks `row_offsets` and `col_offsets` separately and happily assembles non-square blocks, but a block diagonal matrix has an inverse only when every block is square (and invertible). The override does no shape check of its own, so `BlockDiagonal(ScalarMatrix(2), torch.ones(2, 3))` fails inside the rectangular block's own inverse, and the helper reports `NotImplementedError`. The test matches `NotImplementedError` only, not the message wording, so it does not pin torch's exact phrasing.
+- **The `manual_inverse` path must not go through `__call__` on the normal path**: a fallback that inverted `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.inv` test is what pins the closed form; it asserts the dense inverse is not called at all when the operands have closed-form inverses. The opt-in `allow_operand_inverse_fallback` path intentionally builds and densely inverts only a direct operand whose `manual_inverse` raises any exception; the composite is still assembled from the per-operand inverses. This matters more here than for the other operators, since the whole point of the block-diagonal form is to trade one `n³` inversion for a sum of `n_i³` ones.
 - **`manual_cholesky` requires square positive-definite blocks, unlike the forward pass**: the forward pass assembles non-square blocks happily, but a Cholesky factor exists only when every block is square and positive definite. The override does no shape check of its own, so `BlockDiagonal(ScalarMatrix(2), torch.ones(2, 3))` fails inside the rectangular block's own factor with `RuntimeError: linalg.cholesky: ... must be batches of square matrices...`. The test matches `RuntimeError` only, not the message wording, so it does not pin torch's exact phrasing.
 - **The `manual_cholesky` path must not go through `__call__`**: a fallback that factorised `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.cholesky` test is what pins the closed form; it asserts the dense factor is not called at all. A factor assembled from the operands is the whole point of the block-diagonal form: one `n³` factorisation becomes a sum of `n_i³` ones.
 - **Block order in the inverse follows `operands` iteration order**, the same order the forward pass and `manual_grad` use. The reverse-ordered comparison is implicitly covered by the operand-inverse test, which builds `torch.block_diag` from the operands in declaration order; a future change to operand ordering would break the forward pass first, so no separate ordering test is written.
@@ -437,6 +440,6 @@ Do not need to execute.
 | Three operands | 1 |
 | Intermediate caching | 1 |
 | repr | 1 |
-| `manual_inverse` override | 15 |
+| `manual_inverse` override | 17 |
 | `manual_cholesky` override | 15 |
-| **Total** | **45** |
+| **Total** | **47** |

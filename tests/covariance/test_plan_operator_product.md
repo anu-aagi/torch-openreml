@@ -94,14 +94,18 @@ Ensure correct matrix-product evaluation, correct product-rule gradients for bot
 
 `Product` overrides the raising base with the closed form `V⁻¹ = B⁻¹A⁻¹`: each operand is inverted through its
 own path and the two results are multiplied in **reverse** order, instead of inverting the composite densely.
+`allow_operand_inverse_fallback` is `True` on this class instance, so a direct operand with no closed-form inverse is
+built and inverted densely before the reverse-ordered product; the composite is still assembled from the
+per-operand inverses.
 
 - Agrees with `torch.linalg.inv(op(free_params))`
 - Is exactly `B.manual_inverse(...) @ A.manual_inverse(...)`, and is *not* the forward-ordered product
   `A.manual_inverse(...) @ B.manual_inverse(...)` — the operands must be non-commuting for that test to mean anything
 - `op.manual_inverse(free_params) @ op(free_params)` is the identity
-- The composite is never inverted densely: `torch.linalg.inv` is not called
+- The composite is never inverted densely: `torch.linalg.inv` is not called when every operand has a
+  closed-form inverse
 - A fixed tensor operand is inverted directly, and a nested operand is handled the same way, by value
-- An operand without a closed form raises `NotImplementedError` (the composite has no inverse)
+- A direct operand whose `manual_inverse` raises any exception is built and inverted densely when the flag is `True`
 - The argument contract is not bypassed: `None` means the defaults, a dict means the same as the flat
   tensor, and a non-tensor, a wrong-length vector and a bad dict each raise
 - dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
@@ -279,7 +283,7 @@ class TestProduct:
     def test_manual_inverse_operand_without_closed_form_raises(self):
         op = Product(a=LowerTriangularMatrix(3, 2), b=ScalarMatrix(2))
         free_params = torch.tensor([0.0, 0.5, 1.0, 0.2, -0.3, 1.0])
-        with pytest.raises(NotImplementedError, match="closed-form inverse"):
+        with pytest.raises(NotImplementedError, match="does not provide a closed-form inverse"):
             op.manual_inverse(free_params)
 
     def test_manual_inverse_uses_default_free_params(self):
@@ -569,8 +573,8 @@ Do not need to execute.
 - **Gradient concatenation order**: A's block comes first, then B's, matching `free_param_names`. The names from `operands_grad` already carry the operand prefix, so no reordering is needed.
 - **Caching stores both operand values**, not just `v`, so `manual_grad` after a call needs no re-evaluation of the operands — the source of the `a` / `b` entries asserted in the cache tests.
 - **`manual_inverse` reverses the operand order**, the mirror image of the "order is semantic" risk above: `V⁻¹ = B⁻¹A⁻¹`, so the second operand's inverse comes *first*. The operands in the reverse-order test are deliberately non-commuting (`DiagonalMatrix` and `AR1Matrix(2)`), because with commuting operands the reversed and forward products coincide and the test would pass either way; `test_manual_inverse_is_not_the_forward_ordered_product` states the same fact from the other side.
-- **The `manual_inverse` path must not go through `__call__`**: a fallback that inverted `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.inv` test is what pins the closed form; it asserts the dense inverse is not called at all. A fixed tensor operand is inverted directly by `operands_manual_inverse`, which is why there is a dedicated fixed-operand inverse test rather than coverage through the trainable path.
-- **A square composite does not imply invertible operands**: two rectangular operands can multiply to a square `(m, m)` matrix, but `Product` gives each operand's *own* inverse, which exists only for square operands. The override therefore covers square operands only; a rectangular pair raises from the operand's inverse instead of falling back. The rectangular test uses `LowerTriangularMatrix(3, 2) @ ScalarMatrix(2)`, whose composite is `(3, 2)` and has no inverse at all.
+- **The `manual_inverse` path must not go through `__call__` on the normal path**: a fallback that inverted `op(free_params)` would pass every value test, so the monkeypatched-`torch.linalg.inv` test is what pins the closed form; it asserts the dense inverse is not called at all when the operands have closed-form inverses. The opt-in `allow_operand_inverse_fallback` path intentionally builds and densely inverts only a direct operand whose `manual_inverse` raises any exception; the composite is still assembled from the per-operand inverses. A fixed tensor operand is inverted directly by `operands_manual_inverse`, which is why there is a dedicated fixed-operand inverse test rather than coverage through the trainable path.
+- **A square composite does not imply invertible operands**: two rectangular operands can multiply to a square `(m, m)` matrix, but `Product` gives each operand's *own* inverse, which exists only for square operands. The override therefore covers square operands only; a rectangular pair raises `NotImplementedError` from the operand's inverse or dense fallback instead of falling back. The rectangular test uses `LowerTriangularMatrix(3, 2) @ ScalarMatrix(2)`, whose composite is `(3, 2)` and has no inverse at all.
 
 ---
 
@@ -588,5 +592,5 @@ Do not need to execute.
 | Intermediate caching | 4 |
 | Dtype / device | 6 |
 | Tree integration | 4 |
-| `manual_inverse` override | 13 |
-| **Total** | **56** |
+| `manual_inverse` override | 15 |
+| **Total** | **58** |

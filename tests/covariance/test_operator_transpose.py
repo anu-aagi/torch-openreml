@@ -110,15 +110,36 @@ class TestTranspose:
         op.manual_inverse(torch.tensor([0.0, 0.5, 1.0]))
         assert calls == []
 
+    def test_allow_operand_inverse_fallback_enabled(self):
+        op = Transpose(a=ScalarMatrix(2))
+        assert op.allow_operand_inverse_fallback is True
+
+    def test_manual_inverse_falls_back_for_unstructured_operand(self, monkeypatch):
+        calls = []
+        real_inv = torch.linalg.inv
+
+        def counting_inv(a):
+            calls.append(a)
+            return real_inv(a)
+
+        monkeypatch.setattr(torch.linalg, "inv", counting_inv)
+        op = Transpose(a=Sum(ScalarMatrix(2), ScalarMatrix(2)))
+        free_params = torch.tensor([0.0, 0.5])
+        inverse = op.manual_inverse(free_params)
+        expected = real_inv(op(free_params))
+        assert torch.allclose(inverse, expected, atol=1e-6)
+        assert len(calls) == 1
+        assert calls[0].shape == (2, 2)
+
     def test_manual_inverse_nested_operand(self):
         op = Transpose(a=Product(a=DiagonalMatrix(2), b=ScalarMatrix(2)))
         free_params = torch.tensor([0.0, 0.5, 1.0])
         assert torch.allclose(op.manual_inverse(free_params), torch.linalg.inv(op(free_params)), atol=1e-6)
 
-    def test_manual_inverse_operand_without_closed_form_raises(self):
+    def test_manual_inverse_rectangular_operand_raises(self):
         op = Transpose(a=LowerTriangularMatrix(3, 2))
         free_params = torch.tensor([0.0, 0.5, 1.0, 0.2, -0.3])
-        with pytest.raises(NotImplementedError, match="closed-form inverse"):
+        with pytest.raises(NotImplementedError):
             op.manual_inverse(free_params)
 
     def test_manual_inverse_uses_default_free_params(self):

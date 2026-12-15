@@ -182,20 +182,31 @@ The inversion sibling of `operands_grad`: it splits `free_params` into per-opera
 operand. A `Matrix` operand is inverted through its own `manual_inverse`, so an analytic inverse — or a
 nested operator's structured inverse — replaces a dense inversion of that operand; a fixed `torch.Tensor`
 operand is cast to the resolved dtype and device and inverted directly. Because `manual_inverse` is opt-in
-and the base class raises, an operand with no closed form makes the whole helper raise
-`NotImplementedError` rather than silently falling back to a dense inversion.
+and the base class raises, any exception from an operand's `manual_inverse` makes the helper raise
+`NotImplementedError` unless the operator opts in through the `allow_operand_inverse_fallback` instance
+attribute (default `False`). When that flag is `True`, a direct operand whose `manual_inverse` raises any
+exception is built with `operand(operand_params)` and inverted densely; a dense inversion failure is also
+reported as `NotImplementedError`. The composite is still assembled from the per-operand inverses rather
+than inverted as a whole. The base `Operator.__init__` initializes the instance attribute to `False`;
+operators that enable the fallback set it to `True` in their own `__init__` after `super()`.
 
-The load-bearing design constraint is that no operand value is built here. Constructing `v = operand(p)`
-to inspect it would rebuild, on the fast path, exactly the matrix a closed-form inverse exists to avoid —
-so the helper must reach the operand's `manual_inverse` without going through its `__call__`. Squareness
-is likewise not checked: an operand that cannot be inverted raises from its own `manual_inverse`, and each
-operator that relies on the closed form documents the square-operand precondition in its docstring
-instead.
+The load-bearing design constraint is that no operand value is built on the normal path. Constructing
+`v = operand(p)` to inspect it would rebuild, on the fast path, exactly the matrix a closed-form inverse
+exists to avoid — so the helper reaches the operand's `manual_inverse` without going through its `__call__`.
+The opt-in fallback is the deliberate exception: the direct operand is built exactly once and only after its
+`manual_inverse` has raised. Squareness is not checked: an operand that cannot be inverted fails inside
+`manual_inverse` or the dense fallback and is reported as `NotImplementedError`, and each operator that
+relies on the closed form documents the square-operand precondition in its docstring instead.
 
 - Returns one inverse per operand, in `operands` order
-- A `Matrix` operand's own `manual_inverse` is called, and its `__call__` is never called
-- An operand with no closed form raises `NotImplementedError`, propagated unchanged from the operand
-- A fixed tensor operand is inverted directly, following the resolved dtype and device
+- A `Matrix` operand's own `manual_inverse` is called, and its `__call__` is never called when the operand
+  has a closed form
+- An operand whose `manual_inverse` raises any exception raises `NotImplementedError` when
+  `allow_operand_inverse_fallback` is `False`, regardless of the original error
+- When the flag is `True`, any exception from a direct operand's `manual_inverse` triggers a dense
+  inversion; a failure of that dense inversion is reported as `NotImplementedError`
+- A fixed tensor operand is inverted directly, following the resolved dtype and device; a failure is
+  reported as `NotImplementedError`
 - The argument contract is the one `operands_grad` promises: `None` means the defaults, a dict of free
   parameters means the same as the flat tensor, and a non-tensor, a wrong-length vector and a bad dict each
   raise
@@ -523,7 +534,7 @@ class TestOperatorOperandsInverse:
 
     def test_raises_when_operand_has_no_closed_form(self):
         op = Sum(a=Sum(ScalarMatrix(2), ScalarMatrix(2)), b=ScalarMatrix(2))
-        with pytest.raises(NotImplementedError, match="closed-form inverse"):
+        with pytest.raises(NotImplementedError, match="does not provide a closed-form inverse"):
             op.operands_manual_inverse(torch.tensor([0.0, 0.5, 0.0]))
 
     def test_does_not_build_matrix_operands(self):
@@ -747,8 +758,8 @@ Do not need to execute.
 - **`grad_tree` does not show the embedding**: A node's Jacobian is in that node's own shape, so how a child's Jacobian is placed into its parent's — `Sum` concatenating, `BlockDiagonal` padding into a block, the products expanding — is not represented. Only the root entry has the composite's full shape. Exposing the embedding would need each operator to describe how it places a child's Jacobian.
 - **`out_format="dict"` name selection follows `include_fixed`**: the concatenated result carries fixed values whenever `include_fixed=True`, so the dict keys must come from `param_names` in that case. Taking them from `free_param_names` instead pairs every value after the first fixed slot with the wrong name — silent, since the zip truncates rather than raises, and an all-fixed composite collapses to `{}` while its tensor output still holds every value. Values are one row per name, shape `(1,)`, matching `Matrix.build_params`, so the dict can be fed back as `free_params`; only the `include_fixed=False` form round-trips, since the `include_fixed=True` form mixes fixed values into keys the input path rejects as "Unexpected free parameters".
 - **Cache control recurses, the `cache` flag does not.** `disable_cache` / `enable_cache` are the operand-tree operations: they flip the flag on every descendant and clear every cache below. Assigning `op.cache = False` directly gates only the operator's own `set_intermediates` / `get_intermediates` and leaves the operands caching. Both behaviours are deliberate; the methods are what a caller means by "nothing in this composite caches".
-- **`operands_manual_inverse` must not build the operands it inverts.** Calling `operand(operand_params)` to get a value would be a double cost: for an operand with a closed-form inverse it rebuilds the matrix the closed form avoids, and for an operand without one `Matrix.manual_inverse` raises instead, so the build buys nothing at all. The `StubMatrix` counters pin both halves: `manual_inverse_count == 1`, `call_count == 0`.
-- **No squareness check in `operands_manual_inverse`.** An operand that cannot be inverted raises from its own `manual_inverse`: `NotImplementedError` when it has no closed form, and a `RuntimeError` from `torch.linalg.inv` when an override exists but the matrix is rectangular. The base helper therefore has no `None` marker for non-invertible operands, unlike `operands_grad`'s `None` for operands with no free parameters, and each closed-form operator states the square-operand precondition in a docstring warning rather than branching on shape at runtime.
+- **`operands_manual_inverse` must not build the operands it inverts on the normal path.** Calling `operand(operand_params)` to get a value would be a double cost: for an operand with a closed-form inverse it rebuilds the matrix the closed form avoids, and for an operand without one `Matrix.manual_inverse` raises instead, so the build buys nothing when fallback is disabled. The `StubMatrix` counters pin both halves: `manual_inverse_count == 1`, `call_count == 0`. The opt-in `allow_operand_inverse_fallback` path is the deliberate exception: it builds only the direct operand whose `manual_inverse` raised, and only when the flag is `True`.
+- **No squareness check in `operands_manual_inverse`.** An operand that cannot be inverted raises `NotImplementedError`: with the flag `False`, any exception from an operand's `manual_inverse` is normalized to `NotImplementedError`; with the flag `True`, the dense fallback is attempted and its failure is normalized the same way. A rectangular operand therefore ends as `NotImplementedError` rather than a bare torch error. The base helper therefore has no `None` marker for non-invertible operands, unlike `operands_grad`'s `None` for operands with no free parameters, and each closed-form operator states the square-operand precondition in a docstring warning rather than branching on shape at runtime.
 - **`operands_manual_cholesky` mirrors the inverse helper, including its lack of a fallback.** It builds no operand value (`call_count == 0`), calls the operand's own `manual_cholesky` (`manual_cholesky_count == 1`), and propagates the operand's `NotImplementedError` unchanged. Squareness and positive-definiteness are not checked here either: a rectangular fixed tensor raises `RuntimeError` from `torch.linalg.cholesky`, and an operand without a closed-form factor raises `NotImplementedError`. The helpers are the only place the sequence is split; each operator states its precondition in a docstring warning.
 
 ---
@@ -769,6 +780,6 @@ Do not need to execute.
 | `free_param_tree` | 16 |
 | `grad_tree` | 17 |
 | Cache control | 5 |
-| `operands_manual_inverse` | 9 |
+| `operands_manual_inverse` | 14 |
 | `operands_manual_cholesky` | 9 |
-| **Total** | **139** |
+| **Total** | **142** |
