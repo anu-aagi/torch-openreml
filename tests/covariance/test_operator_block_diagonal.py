@@ -165,6 +165,10 @@ class TestBlockDiagonal:
         op = BlockDiagonal(ScalarMatrix(2), ScalarMatrix(2))
         assert op.allow_operand_inverse_fallback is True
 
+    def test_allow_operand_cholesky_fallback_enabled(self):
+        op = BlockDiagonal(ScalarMatrix(2), ScalarMatrix(2))
+        assert op.allow_operand_cholesky_fallback is True
+
     def test_manual_inverse_falls_back_for_unstructured_operand(self, monkeypatch):
         calls = []
         real_inv = torch.linalg.inv
@@ -279,6 +283,23 @@ class TestBlockDiagonal:
         op = BlockDiagonal(ScalarMatrix(2), DiagonalMatrix(3))
         op.manual_cholesky(torch.tensor([0.5, 0.0, 0.5, 1.0]))
         assert calls == []
+
+    def test_manual_cholesky_falls_back_for_unstructured_operand(self, monkeypatch):
+        calls = []
+        real_cholesky = torch.linalg.cholesky
+
+        def counting_cholesky(a):
+            calls.append(a)
+            return real_cholesky(a)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = BlockDiagonal(ScalarMatrix(2), Sum(ScalarMatrix(2), ScalarMatrix(2)))
+        free_params = torch.tensor([0.0, 0.0, 0.5])
+        factor = op.manual_cholesky(free_params)
+        expected = real_cholesky(op(free_params))
+        assert torch.allclose(factor, expected, atol=1e-6)
+        assert len(calls) == 1
+        assert calls[0].shape == (2, 2)
 
     def test_manual_cholesky_rectangular_operand_raises(self):
         op = BlockDiagonal(ScalarMatrix(2), torch.ones(2, 3))

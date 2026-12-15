@@ -85,16 +85,19 @@ operand whose `manual_inverse` raises any exception is built and inverted densel
 
 `KroneckerProduct` overrides the raising base with the closed form `L = L_A ⊗ L_B`: each operand is
 factored through its own path and the two factors are combined with `torch.kron`, instead of factorising
-the `(mp) × (mp)` composite densely. This is the factorisation sibling of `manual_inverse`.
+the `(mp) × (mp)` composite densely. This is the factorisation sibling of `manual_inverse`. The instance
+attribute `allow_operand_cholesky_fallback` is `True`, so a direct operand whose `manual_cholesky` raises
+any exception is built and factorised densely; the composite is still assembled from the per-operand
+factors.
 
 - Agrees with `torch.linalg.cholesky(op(free_params))`
 - Is exactly `torch.kron(A.manual_cholesky(...), B.manual_cholesky(...))`, in operand order
 - `L @ L.T == op(free_params)`
 - A fixed tensor operand is factorised directly
-- The composite is never factorised densely: `torch.linalg.cholesky` is not called
-- A rectangular operand raises (`RuntimeError` from the operand's own factor)
-- An operand with no closed-form factor (`Sum`) raises `NotImplementedError` mentioning the
-  closed-form Cholesky factor
+- On the normal path the composite is never factorised densely: `torch.linalg.cholesky` is not called
+- A rectangular operand raises `NotImplementedError` (the operand's own factor or dense fallback failure is normalized)
+- A direct operand with no closed-form factor (`Sum`) is built and factorised densely when
+  `allow_operand_cholesky_fallback` is `True`; a failure is normalized to `NotImplementedError`
 - The argument contract is not bypassed: `None` means the defaults, a dict means the same as the flat
   tensor, and a non-tensor, a wrong-length vector and a bad dict each raise
 - dtype follows the input, the result stays attached to `free_params`, and its gradient equals the gradient
@@ -348,9 +351,10 @@ class TestKroneckerProduct:
 
 The remaining tests in the class are:
 
+- `test_allow_operand_cholesky_fallback_enabled`
 - `test_manual_cholesky_reconstruction_with_call`
 - `test_manual_cholesky_rectangular_operand_raises`
-- `test_manual_cholesky_unstructured_operand_raises`
+- `test_manual_cholesky_falls_back_for_unstructured_operand`
 - `test_manual_cholesky_uses_default_free_params`
 - `test_manual_cholesky_accepts_dict_of_free_params`
 - `test_manual_cholesky_dtype_follows_input`
@@ -372,9 +376,9 @@ Do not need to execute.
 - **`manual_inverse` keeps the same operand order as the forward pass**: `(A ⊗ B)⁻¹ = A⁻¹ ⊗ B⁻¹` does *not* reverse the operands, unlike `Product`, whose inverse does. A copy-pasted reversed implementation would still produce a square matrix of the right shape, so the operand-inverse test compares against `torch.kron(A.manual_inverse(...), B.manual_inverse(...))` built explicitly from the operands rather than from the implementation.
 - **The saving is structural, not incidental**: the `(mp) × (mp)` inverse is never formed. The monkeypatched-`torch.linalg.inv` test asserts the dense inverse is not called at all, which a fallback through `__call__` would fail.
 - **A rectangular operand makes the composite singular, not just malformed**: `rank(A ⊗ B) = rank(A)·rank(B) ≤ m·q < m·p` when B is `(q, p)` with `q < p`, so there is no square-composite corner case here (unlike `Product`). The override does no shape check of its own, so the operand's own inverse or dense fallback fails and the helper reports `NotImplementedError`; the test matches `NotImplementedError` only, not the wording.
-- **`manual_cholesky` needs non-degenerate operands**: a Cholesky factor exists only when both operands are square positive definite. `rank(A ⊗ B) = rank(A)·rank(B)`, so a singular or rectangular operand makes the composite non-PD, and the override does no shape check of its own — the failure comes from the operand's own factor as `RuntimeError: linalg.cholesky: ... must be batches of square matrices...` (the test matches `RuntimeError` only, not the wording). An operand with no closed-form factor (`Sum`) raises `NotImplementedError` from `Matrix.manual_cholesky` before any factorisation.
+- **`manual_cholesky` needs non-degenerate operands**: a Cholesky factor exists only when both operands are square positive definite. `rank(A ⊗ B) = rank(A)·rank(B)`, so a singular or rectangular operand makes the composite non-PD, and the override does no shape check of its own — the failure comes from the operand's own factor (or the dense fallback) and the helper reports `NotImplementedError` (the test matches `RuntimeError`, of which it is a subclass, not the wording). With `allow_operand_cholesky_fallback` enabled, a direct operand with no closed-form factor (`Sum`) is built and factorised densely; a dense failure is also reported as `NotImplementedError`.
 - **`torch.kron` rejects some non-contiguous layouts (PyTorch bug)**: `torch.linalg.cholesky` and `torch.linalg.inv` may return a transposed layout (observed stride `(1, 2)` and `is_contiguous() == False` on CPU), and `torch.kron` can then raise `RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.` Every `torch.kron` call in this operator now passes both inputs through `.contiguous()` (forward values, inverse fallbacks, Cholesky factors, and gradient terms); `.contiguous()` is a no-op for already-contiguous tensors. The dense operand-inverse fallback and fixed-tensor Cholesky tests use 2×2 operands so the factorization paths are exercised with non-trivial layouts.
-- **The saving is structural, not incidental (factorisation)**: the `(mp) × (mp)` factor is never formed densely; the monkeypatched-`torch.linalg.cholesky` test asserts the dense factorisation is not called at all, which a fallback through `__call__` would fail. As with the inverse, the operand order is preserved: `(A ⊗ B)`'s lower factor is `L_A ⊗ L_B`, not `L_B ⊗ L_A`.
+- **The saving is structural, not incidental (factorisation)**: on the normal path the `(mp) × (mp)` factor is never formed densely; the monkeypatched-`torch.linalg.cholesky` test asserts the dense factorisation is not called at all, which a fallback through `__call__` would fail. The opt-in `allow_operand_cholesky_fallback` intentionally builds and densely factors only a direct operand with no closed form; the composite factor is still a Kronecker product of per-operand factors. As with the inverse, the operand order is preserved: `(A ⊗ B)`'s lower factor is `L_A ⊗ L_B`, not `L_B ⊗ L_A`.
 
 ---
 
@@ -391,5 +395,5 @@ Do not need to execute.
 | Intermediate caching | 1 |
 | repr | 1 |
 | `manual_inverse` override | 13 |
-| `manual_cholesky` override | 13 |
-| **Total** | **41** |
+| `manual_cholesky` override | 14 |
+| **Total** | **42** |

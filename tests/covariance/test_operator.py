@@ -42,6 +42,14 @@ class FallbackOperator(MinimalOperator):
         self.allow_operand_inverse_fallback = True
 
 
+class FallbackCholeskyOperator(MinimalOperator):
+    """Concrete Operator that opts into dense operand-Cholesky fallback."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.allow_operand_cholesky_fallback = True
+
+
 class StubMatrix(Matrix):
     """Matrix operand stub recording how the operand helpers consume it."""
 
@@ -74,6 +82,22 @@ class BrokenManualInverseMatrix(StubMatrix):
 
 class BrokenManualCholeskyMatrix(StubMatrix):
     """Matrix operand whose closed-form Cholesky factor raises a generic error."""
+
+    def __call__(self, free_params=None):
+        self.call_count += 1
+        return torch.tensor([[4.0, 1.0], [1.0, 3.0]])
+
+    def manual_cholesky(self, free_params=None):
+        self.manual_cholesky_count += 1
+        raise RuntimeError("manual cholesky failed")
+
+
+class SingularManualCholeskyMatrix(StubMatrix):
+    """Matrix operand whose closed-form factor fails and whose value is singular."""
+
+    def __call__(self, free_params=None):
+        self.call_count += 1
+        return torch.zeros((2, 2))
 
     def manual_cholesky(self, free_params=None):
         self.manual_cholesky_count += 1
@@ -1022,6 +1046,50 @@ class TestOperatorOperandsCholesky:
         factors = op.operands_manual_cholesky(torch.tensor([0.5]))
         assert stub.manual_cholesky_count == 1
         assert torch.allclose(factors[0], torch.tensor([[2.0, 0.0], [1.0, 3.0]]))
+
+    def test_allow_operand_cholesky_fallback_defaults_false(self):
+        op = Sum(ScalarMatrix(2), ScalarMatrix(2))
+        assert op.allow_operand_cholesky_fallback is False
+        assert "allow_operand_cholesky_fallback" in op.__dict__
+
+    def test_fallback_factorises_unstructured_operand_densely(self, monkeypatch):
+        calls = []
+        real_cholesky = torch.linalg.cholesky
+
+        def counting_cholesky(a):
+            calls.append(a)
+            return real_cholesky(a)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = FallbackCholeskyOperator(
+            a=Sum(ScalarMatrix(2), ScalarMatrix(2)),
+            b=ScalarMatrix(2),
+        )
+        free_params = torch.tensor([0.0, 0.0, 0.5])
+        factors = op.operands_manual_cholesky(free_params)
+        expected = real_cholesky(op.operands["a"](free_params[:2]))
+        assert torch.allclose(factors[0], expected)
+        assert torch.allclose(factors[1], ScalarMatrix(2).manual_cholesky(free_params[2:]))
+        assert len(calls) == 1
+        assert calls[0].shape == (2, 2)
+
+    def test_fallback_catches_any_manual_cholesky_error(self):
+        stub = BrokenManualCholeskyMatrix()
+        op = FallbackCholeskyOperator(a=stub, b=ScalarMatrix(2))
+        factors = op.operands_manual_cholesky(torch.tensor([0.5]))
+        expected = torch.linalg.cholesky(torch.tensor([[4.0, 1.0], [1.0, 3.0]]))
+        assert torch.allclose(factors[0], expected)
+        assert stub.call_count == 1
+
+    def test_fallback_dense_factorisation_failure_raises_not_implemented(self):
+        op = FallbackCholeskyOperator(
+            a=SingularManualCholeskyMatrix(),
+            b=ScalarMatrix(2),
+        )
+        with pytest.raises(
+            NotImplementedError, match="does not provide a closed-form Cholesky factor"
+        ):
+            op.operands_manual_cholesky(torch.tensor([0.5]))
 
     def test_raises_when_operand_has_no_closed_form(self):
         op = Sum(a=Sum(ScalarMatrix(2), ScalarMatrix(2)), b=ScalarMatrix(2))

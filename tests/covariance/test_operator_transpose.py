@@ -191,6 +191,10 @@ class TestTranspose:
 class TestTransposeCholesky:
     """Tests for the manual_cholesky override."""
 
+    def test_allow_operand_cholesky_fallback_enabled(self):
+        op = Transpose(a=ScalarMatrix(2))
+        assert op.allow_operand_cholesky_fallback is True
+
     def test_manual_cholesky_matches_cholesky_of_call(self):
         op = Transpose(a=AR1Matrix(3))
         free_params = torch.tensor([0.0, 0.5])
@@ -226,6 +230,23 @@ class TestTransposeCholesky:
         op = Transpose(a=AR1Matrix(3))
         op.manual_cholesky(torch.tensor([0.0, 0.5]))
         assert calls == []
+
+    def test_manual_cholesky_falls_back_for_unstructured_operand(self, monkeypatch):
+        calls = []
+        real_cholesky = torch.linalg.cholesky
+
+        def counting_cholesky(a):
+            calls.append(a)
+            return real_cholesky(a)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
+        op = Transpose(a=Sum(ScalarMatrix(2), ScalarMatrix(2)))
+        free_params = torch.tensor([0.0, 0.5])
+        factor = op.manual_cholesky(free_params)
+        expected = real_cholesky(op(free_params))
+        assert torch.allclose(factor, expected, atol=1e-6)
+        assert len(calls) == 1
+        assert calls[0].shape == (2, 2)
 
     def test_manual_cholesky_nested_operand(self):
         op = Transpose(a=Transpose(a=AR1Matrix(3)))

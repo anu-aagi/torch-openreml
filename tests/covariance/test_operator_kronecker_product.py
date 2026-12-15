@@ -141,6 +141,10 @@ class TestKroneckerProduct:
         op = KroneckerProduct(a=ScalarMatrix(2), b=ScalarMatrix(2))
         assert op.allow_operand_inverse_fallback is True
 
+    def test_allow_operand_cholesky_fallback_enabled(self):
+        op = KroneckerProduct(a=ScalarMatrix(2), b=ScalarMatrix(2))
+        assert op.allow_operand_cholesky_fallback is True
+
     def test_manual_inverse_falls_back_for_unstructured_operand(self, monkeypatch):
         calls = []
         real_inv = torch.linalg.inv
@@ -243,10 +247,22 @@ class TestKroneckerProduct:
         with pytest.raises(RuntimeError):
             op.manual_cholesky(torch.tensor([0.5]))
 
-    def test_manual_cholesky_unstructured_operand_raises(self):
+    def test_manual_cholesky_falls_back_for_unstructured_operand(self, monkeypatch):
+        calls = []
+        real_cholesky = torch.linalg.cholesky
+
+        def counting_cholesky(a):
+            calls.append(a)
+            return real_cholesky(a)
+
+        monkeypatch.setattr(torch.linalg, "cholesky", counting_cholesky)
         op = KroneckerProduct(a=Sum(ScalarMatrix(2), ScalarMatrix(2)), b=ScalarMatrix(2))
-        with pytest.raises(NotImplementedError, match="closed-form Cholesky factor"):
-            op.manual_cholesky(torch.tensor([0.0, 0.0, 0.0]))
+        free_params = torch.tensor([0.0, 0.0, 0.5])
+        factor = op.manual_cholesky(free_params)
+        expected = real_cholesky(op(free_params))
+        assert torch.allclose(factor, expected, atol=1e-6)
+        assert len(calls) == 1
+        assert calls[0].shape == (2, 2)
 
     def test_manual_cholesky_uses_default_free_params(self):
         op = KroneckerProduct(a=ScalarMatrix(2), b=DiagonalMatrix(2))

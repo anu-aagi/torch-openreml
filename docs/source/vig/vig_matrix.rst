@@ -205,6 +205,15 @@ exception falls back to a dense inversion only when the operator's
 ``Product``, and ``Transpose`` enable it. If fallback is disabled or the dense
 inversion fails, the helper reports ``NotImplementedError``.
 
+Cholesky factors follow the same rule. ``manual_cholesky`` returns a
+lower-triangular factor, and operators compose their operands' factors instead
+of factorising the full matrix densely. A direct matrix operand whose
+``manual_cholesky`` raises any exception falls back to a dense factorisation
+only when the operator's ``allow_operand_cholesky_fallback`` instance attribute
+is ``True``. The base ``Operator`` leaves it ``False``; ``BlockDiagonal``,
+``KroneckerProduct``, and ``Transpose`` enable it. If fallback is disabled or the
+dense factorisation fails, the helper reports ``NotImplementedError``.
+
 A structured example
 --------------------
 
