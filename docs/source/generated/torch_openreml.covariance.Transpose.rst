@@ -65,6 +65,7 @@
       ~Transpose.param_trans
       ~Transpose.repr_dict
       ~Transpose.shape
+      ~Transpose.allow_operand_inverse_fallback
       ~Transpose.grad_mode
       ~Transpose.jacobian_method
       ~Transpose.jacobian_chunk_size

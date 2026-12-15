@@ -65,6 +65,7 @@
       ~Augment.param_trans
       ~Augment.repr_dict
       ~Augment.shape
+      ~Augment.allow_operand_inverse_fallback
       ~Augment.grad_mode
       ~Augment.jacobian_method
       ~Augment.jacobian_chunk_size

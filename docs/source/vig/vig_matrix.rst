@@ -198,6 +198,13 @@ Some matrices also provide a closed-form inverse:
 ``NotImplementedError`` when a closed form is unavailable; in that case
 use ``torch.linalg.inv(mat(theta))``.
 
+On operators, a direct matrix operand whose ``manual_inverse`` raises any
+exception falls back to a dense inversion only when the operator's
+``allow_operand_inverse_fallback`` instance attribute is ``True``. The base
+``Operator`` leaves it ``False``; ``BlockDiagonal``, ``KroneckerProduct``,
+``Product``, and ``Transpose`` enable it. If fallback is disabled or the dense
+inversion fails, the helper reports ``NotImplementedError``.
+
 A structured example
 --------------------
 

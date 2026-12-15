@@ -65,6 +65,7 @@
       ~Operator.param_trans
       ~Operator.repr_dict
       ~Operator.shape
+      ~Operator.allow_operand_inverse_fallback
       ~Operator.grad_mode
       ~Operator.jacobian_method
       ~Operator.jacobian_chunk_size

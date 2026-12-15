@@ -66,6 +66,7 @@
       ~Gram.param_trans
       ~Gram.repr_dict
       ~Gram.shape
+      ~Gram.allow_operand_inverse_fallback
       ~Gram.grad_mode
       ~Gram.jacobian_method
       ~Gram.jacobian_chunk_size

@@ -65,6 +65,7 @@
       ~HadamardProduct.param_trans
       ~HadamardProduct.repr_dict
       ~HadamardProduct.shape
+      ~HadamardProduct.allow_operand_inverse_fallback
       ~HadamardProduct.grad_mode
       ~HadamardProduct.jacobian_method
       ~HadamardProduct.jacobian_chunk_size

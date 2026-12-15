@@ -65,6 +65,7 @@
       ~CovariancePropagation.param_trans
       ~CovariancePropagation.repr_dict
       ~CovariancePropagation.shape
+      ~CovariancePropagation.allow_operand_inverse_fallback
       ~CovariancePropagation.grad_mode
       ~CovariancePropagation.jacobian_method
       ~CovariancePropagation.jacobian_chunk_size

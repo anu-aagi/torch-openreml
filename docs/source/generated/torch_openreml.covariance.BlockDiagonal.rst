@@ -65,6 +65,7 @@
       ~BlockDiagonal.param_trans
       ~BlockDiagonal.repr_dict
       ~BlockDiagonal.shape
+      ~BlockDiagonal.allow_operand_inverse_fallback
       ~BlockDiagonal.grad_mode
       ~BlockDiagonal.jacobian_method
       ~BlockDiagonal.jacobian_chunk_size
