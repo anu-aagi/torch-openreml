@@ -919,31 +919,6 @@ class Matrix(ABC):
             "factor; use torch.linalg.cholesky(self(free_params)) instead."
         )
 
-    def cholesky(self, free_params=None):
-        r"""
-        Return the lower-triangular Cholesky factor of the matrix.
-
-        This is the general entry point for callers that need a factor. It
-        uses :meth:`manual_cholesky` when the subclass provides a closed form
-        and otherwise falls back to the dense numerical factor
-        ``torch.linalg.cholesky(self(free_params))``. Only
-        :exc:`NotImplementedError` triggers the fallback; other exceptions
-        from the manual path are propagated unchanged.
-
-        Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
-
-        Returns:
-            torch.Tensor: Lower-triangular Cholesky factor of the constructed
-            matrix, of shape :attr:`shape`.
-        """
-        try:
-            return self.manual_cholesky(free_params)
-        except NotImplementedError:
-            return torch.linalg.cholesky(self(free_params))
-
     def resolve_dim(self, n):
         """
         Resolve a matrix dimension from an integer or a vector of levels.
