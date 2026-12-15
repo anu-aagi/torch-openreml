@@ -1,6 +1,109 @@
 Changelog
 =========
 
+1.1.0 (unreleased)
+------------------
+
+New features
+~~~~~~~~~~~~
+
+* ``ModuleMatrix``, a ``Matrix`` backed by a ``torch.nn.Module``, exported from
+  ``torch_openreml.covariance``. The module's parameters are flattened in
+  ``named_parameters()`` order, row-major within each parameter, and become the
+  matrix's parameters under the names ``name.i``; the module's current values
+  are taken as the parameter defaults. Evaluation runs the module through
+  ``torch.func.functional_call`` with the flat parameters substituted, so
+  the computation stays functional and ``grad()`` can differentiate it
+  automatically. ``param_specs`` may override ``fixed``, ``default`` and
+  ``trans`` for single flattened names, tied parameters count once in the
+  parameter vector while all aliases receive the same tensor view, and
+  ``load_state_dict`` writes a flat parameter vector, a parameter dictionary or
+  a module state-dict-shaped mapping back into the module. The wrapped module
+  is exposed as ``.module``. The forward must return a 2-D tensor and be
+  functionally pure for automatic differentiation (no ``.item()``, data-dependent
+  Python branching or in-place mutation). Dtype and device follow the usual
+  matrix rules: the parameters set it, registered buffers and tensor leaves in
+  the stored inputs and forward keywords are cast to follow, and the returned
+  matrix is cast too.
+* ``Matrix.manual_cholesky``, an opt-in closed-form Cholesky hook alongside
+  ``manual_inverse``. The base class raises ``NotImplementedError`` and points
+  to ``torch.linalg.cholesky(self(free_params))``, so a matrix without a closed
+  form fails loudly. Concrete implementations exist for ``ScalarMatrix``,
+  ``IdentityMatrix``, ``DiagonalMatrix``, ``EquicorrelationMatrix``,
+  ``AR1Matrix``, ``CompoundSymmetricMatrix``, ``Adapter`` and ``KnownMatrix``;
+  ``Adapter`` forwards its mapped parameters to its adaptee, and
+  ``KnownMatrix`` stores the factor computed at construction (when the matrix is
+  square and positive definite) and only casts it on request.
+* ``Operator.operands_manual_cholesky``, the operator counterpart of
+  ``operands_manual_inverse``: it splits the free parameters per operand and
+  collects each operand's lower-triangular factor, casting and factoring fixed
+  tensor operands. ``BlockDiagonal``, ``KroneckerProduct`` and ``Transpose``
+  compose their operands' factors into their own ``manual_cholesky`` (block
+  diagonal, Kronecker product and the forwarded factor, respectively) without
+  factorising the composite densely.
+* ``Operator.allow_operand_inverse_fallback`` and
+  ``Operator.allow_operand_cholesky_fallback``, per-operator opt-ins for a dense
+  fallback on a direct ``Matrix`` operand whose manual method raises. Both
+  default to ``False`` on the base operator; the inverse fallback is enabled by
+  ``BlockDiagonal``, ``KroneckerProduct``, ``Product`` and ``Transpose``, and
+  the Cholesky fallback by ``BlockDiagonal``, ``KroneckerProduct`` and
+  ``Transpose``. When enabled, a failing ``manual_inverse`` or
+  ``manual_cholesky`` of a ``Matrix`` operand falls back to building and
+  inverting or factorising that operand densely, while the composite is still
+  assembled from the per-operand results; when disabled, or when the dense
+  fallback itself fails, ``NotImplementedError`` is raised naming the numeric
+  alternative. Any exception from an operand's manual method, not only
+  ``NotImplementedError``, is reported as ``NotImplementedError``.
+* ``CForm`` now consumes closed-form Cholesky factors. ``preprocess_input``
+  requests ``manual_cholesky`` for ``G`` and ``R`` when the matching inverse is
+  missing or the log-determinant is needed, and returns the factors under the
+  ``g_chol`` and ``r_chol`` keys (``None`` when unavailable). ``ai_step`` forwards
+  ``require_loglik`` to it, so the factors are not requested when only the score
+  and information matrix are wanted and the inverses exist. ``loglik_from_tensors``,
+  ``c_inverse_blocks_from_tensors`` and ``ai_step_from_tensors`` accept the
+  ``g_chol`` and ``r_chol`` keywords and use them for the log-determinant and,
+  when needed, the inverse instead of factorising the dense matrix; the
+  ``1e-6 * I`` residual ridge is added only when neither a closed-form inverse
+  nor a factor is available.
+
+Bug fixes
+~~~~~~~~~
+
+* ``KroneckerProduct`` calls ``.contiguous()`` on its operands before
+  ``torch.kron`` in ``__call__``, ``manual_inverse``, ``manual_cholesky`` and
+  ``manual_grad``. A transposed or otherwise non-contiguous operand — which a
+  Cholesky factor can be — previously made the Kronecker product fail.
+
+Documentation
+~~~~~~~~~~~~~
+
+* The matrix vignette now documents ``manual_cholesky``, the composition of
+  Cholesky factors through operators, and both operand-fallback flags.
+* The neural-network covariance vignette was rewritten around ``ModuleMatrix``:
+  the variance network is an ``nn.Module`` whose parameters become the
+  covariance parameters, its defaults are the module's current weights, and the
+  manual flat-theta construction with ``SimpleMatrix`` is gone.
+* The API reference lists ``ModuleMatrix``, and the per-class generated pages
+  were regenerated.
+
+Testing
+~~~~~~~
+
+* Added ``tests/covariance/test_module_matrix.py`` and its test plan, covering
+  parameter flattening and ordering, ``param_specs`` overrides, tied parameter
+  aliases, gradients against finite differences, ``load_state_dict`` overloads,
+  dtype and device adaptation, zero-parameter modules and integration with
+  ``MixedModelREML``.
+* Added closed-form Cholesky tests to the ``scalar``, ``identity``,
+  ``diagonal``, ``equicorrelation``, ``AR1``, ``compound-symmetric``,
+  ``Adapter``, ``KnownMatrix`` and ``Matrix`` test modules, and operator
+  composition and fallback tests to the ``operator``, ``BlockDiagonal``,
+  ``KroneckerProduct``, ``Transpose`` and ``Product`` modules, with their plans
+  updated. Added ``CForm`` tests for supplied factors, ``require_loglik``
+  short-circuiting, the residual ridge and manual-Cholesky selection.
+* Removed the CUDA-only tests from
+  ``tests/covariance/transform/test_transform_exp.py``.
+
 1.0.1 (2026-11-29) — GitHub release (e1893e3)
 ---------------------------------------------
 
