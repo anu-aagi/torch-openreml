@@ -1965,43 +1965,6 @@ class TestManualCholesky:
             mat.manual_cholesky(mat.free_param_defaults)
 
 
-class TestCholesky:
-    """Tests for the ``Matrix.cholesky`` dispatcher."""
-
-    def test_falls_back_to_numeric_factor(self):
-        mat = ThreeParamMatrix(3)
-        free_params = torch.tensor([0.5, 1.0, 1.5])
-        factor = mat.cholesky(free_params)
-        expected = torch.linalg.cholesky(mat(free_params))
-        assert torch.allclose(factor, expected)
-        assert torch.allclose(factor @ factor.T, mat(free_params), atol=1e-6)
-
-    def test_prefers_manual_override(self):
-        class OverridingMatrix(MinimalMatrix):
-            def manual_cholesky(self, free_params=None):
-                return "analytic"
-
-        assert OverridingMatrix((2, 2), {}).cholesky() == "analytic"
-
-    def test_operator_inherits_numeric_fallback(self):
-        op = Sum(ScalarMatrix(3), IdentityMatrix(3))
-        free_params = torch.tensor([0.5])
-        assert torch.allclose(op.cholesky(free_params), torch.linalg.cholesky(op(free_params)))
-
-    @pytest.mark.parametrize("error", [ValueError, RuntimeError])
-    def test_non_notimplemented_errors_are_propagated(self, error):
-        class FailingMatrix(MinimalMatrix):
-            def manual_cholesky(self, free_params=None):
-                raise error("manual failure")
-
-        with pytest.raises(error, match="manual failure"):
-            FailingMatrix((2, 2), {}).cholesky()
-
-    def test_defaults_are_usable_without_explicit_params(self):
-        mat = ThreeParamMatrix(3)
-        assert torch.allclose(mat.cholesky(), torch.linalg.cholesky(mat()))
-
-
 # --------------------------------------------------------------------------- #
 # N, O, P. Intermediate caching
 # --------------------------------------------------------------------------- #

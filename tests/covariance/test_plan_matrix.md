@@ -62,7 +62,6 @@ was implemented. The "Gap" column is what the tests were missing; §5 records wh
 | 25 | `resolve_dim` | **New** | added after this plan was implemented; §S records what it must cover |
 | 26 | `manual_inverse` | **New** | added after this plan was implemented; §T records what it must cover |
 | 27 | `manual_cholesky` | **New** | added after this plan was implemented; §U records what it must cover |
-| 28 | `cholesky` | **New** | added in the thirteenth revision; §V records what it must cover |
 
 `TestREMLInterface` and its two tests were deleted with `map_theta_to_v` / `map_theta_to_dv`.
 Those methods no longer exist on `Matrix` or anywhere in the package; `__call__` and `grad()` are the
@@ -593,12 +592,12 @@ override itself is the subject; their own module plans cover the closed forms.
 
 #### U. `manual_cholesky(free_params=None)`
 
-The base implementation raises `NotImplementedError`, the same opt-in shape as `manual_inverse`.
-Callers that want the factor of an arbitrary matrix use `cholesky(free_params)` (section V), which
-prefers the manual closed form over the dense numerical factor. The manual hook itself remains
-opt-in, so every subclass must either own a closed form or inherit the raise; the dispatcher owns
-the fallback. This module covers the base contract and the override point; each overriding subclass
-has its own section in its own module plan:
+The base implementation raises `NotImplementedError`, the same opt-in shape as `manual_inverse`: a
+caller that wants the factor of an arbitrary matrix calls `torch.linalg.cholesky(mat(free_params))`.
+The method is deliberately not dispatched through a `cholesky()` wrapper: there is no generic
+numeric fallback, so every subclass must either own a closed form or inherit the raise. This module
+covers the base contract and the override point; each overriding subclass has its own section in its
+own module plan:
 
 - The base raises `NotImplementedError` naming the class, and the message points at
   `torch.linalg.cholesky(self(free_params))` as the numeric alternative
@@ -619,20 +618,6 @@ has its own section in its own module plan:
 **The vehicle pins the contract.** The same `ThreeParamMatrix` used for `manual_inverse` pins this
 default too — its matrix is invertible *and* positive definite, so the raise cannot be excused as a
 consequence of the matrix being unsuitable for a factor.
-
-#### V. `cholesky(free_params=None)`
-
-The dispatcher added in the thirteenth revision calls `manual_cholesky` first and falls back to
-`torch.linalg.cholesky(self(free_params))` only on `NotImplementedError`. Other errors from the
-manual path are propagated rather than silently retried.
-
-- A subclass override is preferred: a sentinel-returning `manual_cholesky` is returned without
-  building the dense matrix
-- A subclass with no override (`ThreeParamMatrix`) gets the numeric factor, matching
-  `torch.linalg.cholesky(mat(free_params))` and reconstructing `mat(free_params)` as `L @ L.T`
-- An operator inheriting the base hook (e.g. `Sum`) also gets the numeric fallback
-- `ValueError` and `RuntimeError` raised by a manual override propagate unchanged
-- Omitted `free_params` use the matrix defaults, just like `__call__`
 
 ---
 
@@ -979,22 +964,10 @@ What the twelfth revision added, and why:
 
 - **The Cholesky hook follows the inverse hook.** `Matrix.manual_cholesky` was added alongside
   `manual_inverse`, with the same opt-in shape: the base raises, subclasses with a closed form
-  override it, and there was no dispatcher at that revision. Eleven classes implement it
-  (`AR1Matrix`, `EquicorrelationMatrix`, `CompoundSymmetricMatrix`, `IdentityMatrix`, `ScalarMatrix`,
-  `DiagonalMatrix`, `KnownMatrix`, `Adapter`, and the `BlockDiagonal`, `KroneckerProduct` and
-  `Transpose` operators), and the structured operators build theirs from their operands'.
+  override it, and there is no dispatcher. Seven classes implement it (`AR1Matrix`,
+  `EquicorrelationMatrix`, `CompoundSymmetricMatrix`, `IdentityMatrix`, `ScalarMatrix`,
+  `DiagonalMatrix`, `KnownMatrix`) and the structured operators build theirs from their operands'.
   The section is seven tests mirroring section T: the raise, the message that names
   `torch.linalg.cholesky`, the raise winning over param validation, the numeric route and its
   `L @ L.T` reconstruction, override dispatch, the operators that inherit the raise, and
   `ThreeParamMatrix` pinning the base.
-
-What the thirteenth revision added, and why:
-
-- **The manual Cholesky hook gained a dispatcher.** `Matrix.cholesky(free_params=None)` delegates to
-  `manual_cholesky` and falls back to `torch.linalg.cholesky(self(free_params))` on
-  `NotImplementedError`, so callers get a factor without knowing whether a class has a closed form.
-  Only `NotImplementedError` triggers the fallback; parameter and domain errors from the manual path
-  propagate, because the dense fallback would fail for the same reason. The dispatcher lives on
-  `Matrix` and is inherited by operators. Six tests were added in `TestCholesky`: numeric fallback
-  and reconstruction, manual-override preference, operator inheritance, `ValueError`/`RuntimeError`
-  propagation (two parametrized cases), and omitted-parameter defaults.
