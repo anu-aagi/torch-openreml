@@ -1,11 +1,10 @@
 Changelog
 =========
 
-1.1.0 (2026-11-29) — GitHub release (e1893e3)
----------------------------------------------
+1.1.0 (2026-12-15)
+------------------
 
-An example-data, documentation and covariance-system release published on
-GitHub.
+An example-data, documentation and covariance-system release.
 
 New features
 ~~~~~~~~~~~~
