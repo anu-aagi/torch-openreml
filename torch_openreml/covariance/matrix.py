@@ -982,16 +982,16 @@ class Matrix(ABC):
                 raise TypeError(f"Parameter specification fields must be 'fixed', 'default', and 'trans', got {sorted(list(spec.keys()))}!")
 
             if not isinstance(spec["fixed"], bool):
-                raise TypeError(f"Parameter specification field 'fixed' must be a bool, got {type(spec["fixed"]).__name__}!")
+                raise TypeError(f"Parameter specification field 'fixed' must be a bool, got {type(spec['fixed']).__name__}!")
 
             if not torch.is_tensor(spec["default"]):
-                raise TypeError(f"Parameter specification field 'default' must be a torch.Tensor, got {type(spec["default"]).__name__}!")
+                raise TypeError(f"Parameter specification field 'default' must be a torch.Tensor, got {type(spec['default']).__name__}!")
 
             if spec["default"].ndim != 1:
-                raise TypeError(f"Parameter specification field 'default' must be a 1D torch.Tensor, got {spec["default"].shape}!")
+                raise TypeError(f"Parameter specification field 'default' must be a 1D torch.Tensor, got {spec['default'].shape}!")
 
             if not isinstance(spec["trans"], Transform):
-                raise TypeError(f"Parameter specification field 'trans' must be a Transform, got {type(spec["trans"]).__name__}!")
+                raise TypeError(f"Parameter specification field 'trans' must be a Transform, got {type(spec['trans']).__name__}!")
 
     def _check_param_tensor(self, params, length=None):
         if not torch.is_tensor(params):
