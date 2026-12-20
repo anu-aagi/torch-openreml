@@ -39,11 +39,14 @@ class DummyMatrix(Matrix):
 
     def __init__(self, *args, levels=None, lex_order=True, drop_first=False, drop_empty_cols=False):
         """
-        Initialize a fixed dummy matrix from numeric or categorical input.
+        Initialize a fixed dummy matrix from categorical input.
+
+        Factor values are paired by position. Pandas Series indexes are
+        ignored, so supply all factors in the same observation order.
 
         Args:
-            *args (list, tuple, or pandas.Series): Input data. One or many lists
-                of strings for categorical data.
+            *args (list, tuple, or pandas.Series): One sequence of strings
+                per factor, all of the same length.
             levels (list or tuple, optional): Levels of each list of strings.
                 Defaults to a list of sorted unique elements in each list of
                 strings.
@@ -54,7 +57,7 @@ class DummyMatrix(Matrix):
             drop_empty_cols (bool, optional): Whether to drop empty columns.
 
         Raises:
-            TypeError: If any ``args`` is not a :class: list or tuple.
+            TypeError: If any input is not a list, tuple or pandas Series.
 
         Example:
 
@@ -107,29 +110,33 @@ class DummyMatrix(Matrix):
 
         levels = levels or [sorted(set(arg)) for arg in args]
 
-        rows = list(zip(*args))
         combos = list(product(*levels))
         if lex_order:
             combos = sorted(combos)
         colnames = ["⋈".join(c) for c in combos]
 
-        x = pd.DataFrame(0, index=range(n), columns=colnames)
-
-        for i, r in enumerate(rows):
+        positions = {}
+        for j, name in enumerate(colnames):
+            positions.setdefault(name, []).append(j)
+        x = torch.zeros((n, len(colnames)), dtype=torch.get_default_dtype(), device="cpu")
+        for i, r in enumerate(zip(*args)):
             key = "⋈".join(r)
-            if key not in x.columns:
+            if key not in positions:
                 warnings.warn(f"Unknown combination {r} dropped!", RuntimeWarning)
             else:
-                x.loc[i, key] = 1
+                x[i, positions[key]] = 1
 
         if drop_first:
-            x = x.iloc[:, 1:]
+            x = x[:, 1:]
+            colnames = colnames[1:]
 
         if drop_empty_cols:
-            x = x.loc[:, (x != 0).any(axis=0)]
+            keep = (x != 0).any(dim=0)
+            x = x[:, keep]
+            colnames = [name for name, used in zip(colnames, keep.tolist()) if used]
 
-        self._colnames = x.columns.tolist()
-        self._matrix = torch.tensor(x.to_numpy(), dtype=torch.get_default_dtype())
+        self._colnames = colnames
+        self._matrix = x.to(device=torch.get_default_device()).contiguous()
 
         super().__init__((self._matrix.shape[0], self._matrix.shape[1]), {})
 
@@ -181,7 +188,8 @@ class DummyMatrix(Matrix):
         no new levels are learned. Each row is encoded by joining its factor
         values with ``"⋈"`` and matching that key against :attr:`colnames`,
         so the arguments must follow the same positional order, and the same
-        number of factors, as at initialisation.
+        number of factors, as at initialisation. Pandas Series indexes are
+        ignored. Row i uses the value at position i in every input.
 
         A combination that does not match a column is left as an all-zero
         row, and unlike the constructor no warning is emitted. That covers
