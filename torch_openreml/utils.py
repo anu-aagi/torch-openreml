@@ -94,7 +94,9 @@ def numeric_to_design_matrix(*args, dtype=None, device=None):
     Construct a design matrix from one or more numeric vectors or tensors.
 
     Each argument becomes one column of the resulting design matrix. All
-    inputs must have the same length along the first dimension.
+    inputs must have the same length along the first dimension. Values
+    are paired by position. Pandas Series indexes are ignored, so supply
+    every vector in the same observation order.
 
     Args:
         *args (torch.Tensor, list, tuple or pd.Series): One or more numeric vectors
@@ -110,7 +112,7 @@ def numeric_to_design_matrix(*args, dtype=None, device=None):
     Raises:
         ValueError: If no inputs are provided, or if inputs have
             inconsistent lengths.
-        TypeError: If any input is not a tensor, list, or tuple.
+        TypeError: If any input is not a tensor, list, tuple or pandas Series.
 
     Example:
 
@@ -228,10 +230,10 @@ def interaction(*args, sep="\u22C8"):
 
 def n_distinct(x):
     """
-    Count the unique elements of a list/tuple of strings.
+    Count distinct values, ignoring the index of a pandas Series.
 
     Args:
-        x (list or tuple): Input.
+        x (list, tuple or pandas.Series): Input values.
 
     Returns:
         int: Number of unique elements.
