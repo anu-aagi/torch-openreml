@@ -103,6 +103,10 @@ fa_met_params = json.loads(
 def load_wheat_marker_100():
     """Load the raw 100-genotype wheat marker matrix.
 
+    The returned pandas DataFrame stores genotype IDs in the ``genotype``
+    column. The library ignores the DataFrame index. Match genotypes by
+    that column before combining marker and phenotype data.
+
     The matrix is derived from Taylor, Fruzangohar, and Walter,
     *Roseworthy 2014 Field trial phenotype data and matching 17K+
     genotype data*, Adelaide University,
