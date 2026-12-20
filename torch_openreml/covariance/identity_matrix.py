@@ -36,7 +36,8 @@ class IdentityMatrix(Matrix):
 
         Args:
             n (int, list, tuple or pandas.Series): Matrix dimension, or a
-                vector of levels whose distinct elements define it.
+                vector whose distinct values determine the dimension.
+                For a pandas Series, the index is ignored.
 
         Example:
 

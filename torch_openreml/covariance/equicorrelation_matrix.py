@@ -40,7 +40,8 @@ class EquicorrelationMatrix(Matrix):
 
         Args:
             n (int, list, tuple or pandas.Series): Matrix dimension, or a
-                vector of levels whose distinct elements define it.
+                vector whose distinct values determine the dimension.
+                For a pandas Series, the index is ignored.
             param_specs (dict): Parameter specifications. Keys should be strings
                 representing parameter names. Values should be dictionaries
                 containing the specification for each parameter. Each specification

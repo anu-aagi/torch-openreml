@@ -42,6 +42,9 @@ class EqualEntryMatrix(Matrix):
         """
         Initialize an equal-entry matrix of size ``n x m``.
 
+        For pandas Series supplied as ``n`` or ``m``, only distinct values
+        determine each dimension. Series indexes are ignored.
+
         Args:
             n (int, list, tuple or pandas.Series): Number of rows, or a vector
                 of levels whose distinct elements define it. Matrix dimension

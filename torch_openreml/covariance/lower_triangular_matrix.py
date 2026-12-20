@@ -44,6 +44,9 @@ class LowerTriangularMatrix(Matrix):
         the diagonal, all using :class:`~torch_openreml.covariance.transform.TransformIdentity`
         (unconstrained).
 
+        For pandas Series supplied as ``n`` or ``m``, only distinct values
+        determine each dimension. Series indexes are ignored.
+
         Args:
             n (int, list, tuple or pandas.Series): Number of rows, or a vector
                 of levels whose distinct elements define it.
