@@ -5,6 +5,9 @@ The package ships three example datasets: ``john_alpha`` (a field trial),
 ``fa_met`` (a simulated multi-environment trial with its generating values in
 ``fa_met_params``), and ``load_wheat_marker_100`` (a genomic marker matrix).
 
+The library ignores pandas row indexes. Use ordinary columns such as
+``plot`` or ``genotype`` to identify observations or match records across tables.
+
 torch_openreml.example_data.john_alpha
 --------------------------------------
 
