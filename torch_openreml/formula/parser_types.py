@@ -1,0 +1,80 @@
+"""Data types for parsed formulas.
+
+Classes:
+    Effects:
+        Intercept and ordered terms for one design.
+    RandomTerm:
+        Coefficients and grouping columns for one covariance block.
+    FormulaSpec:
+        Parsed model or one-sided prediction selection.
+"""
+
+from dataclasses import dataclass
+
+
+Term = tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Effects:
+    """Describe the terms of a fixed design or one random block.
+
+    Attributes:
+        intercept (bool): Whether the design includes a constant column.
+        terms (tuple): Each main effect is a one-element tuple of names.
+            Interactions contain several names, e.g. ``("a", "b")`` for
+            ``a:b``. Lower-order terms precede higher-order terms.
+    """
+
+    intercept: bool
+    terms: tuple[Term, ...]
+
+    @property
+    def variables(self):
+        """tuple: Distinct column names in the order encountered in the terms."""
+        return tuple(dict.fromkeys(name for term in self.terms for name in term))
+
+
+@dataclass(frozen=True)
+class RandomTerm:
+    """Describe one independent random-effect block after expansion.
+
+    Attributes:
+        effects (Effects): Intercept and predictors to the left of the bar.
+        group (tuple): Grouping column names. For ``(1 | site:block)``
+            the pair ``("site", "block")`` identifies a group.
+        split (bool): Whether the block came from ``||``. The design builder
+            checks that any slopes in such a block are numeric.
+    """
+
+    effects: Effects
+    group: Term
+    split: bool = False
+
+    @property
+    def label(self):
+        """str: Expanded block with an explicit intercept flag and a single bar."""
+        terms = ["1" if self.effects.intercept else "0"]
+        terms.extend(":".join(t) for t in self.effects.terms)
+        return f"({' + '.join(terms)} | {':'.join(self.group)})"
+
+
+@dataclass(frozen=True)
+class FormulaSpec:
+    """Store a parsed formula before learning any factor levels.
+
+    Attributes:
+        formula (str): Original text, including any shorthand.
+        response (str or None): Response column, or ``None`` for a one-sided
+            prediction selection.
+        fixed (Effects): Fixed intercept flag and ordered predictor terms.
+            Each term is a tuple of names, e.g. ``("a", "b")`` for ``a:b``.
+        random (tuple): Independent random blocks in expansion order.
+            Each block has ``effects``, ``group`` and ``split`` attributes.
+            A fixed-only model has an empty tuple.
+    """
+
+    formula: str
+    response: str | None
+    fixed: Effects
+    random: tuple[RandomTerm, ...]
