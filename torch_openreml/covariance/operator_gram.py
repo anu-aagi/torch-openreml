@@ -1,13 +1,7 @@
 """
-Gram covariance operator.
+Compute the inner products of the columns or rows of a matrix.
 
-This module provides a Gram operator that computes :math:`\symbf{X}^\top \symbf{X}`
-or :math:`\symbf{X} \symbf{X}^\top` from a supplied matrix,
-for use in linear mixed-effects models.
-
-Classes:
-    Gram:
-        A covariance operator representing a Gram matrix.
+See :class:`Gram` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -17,13 +11,7 @@ import torch
 
 class Gram(Operator):
     r"""
-    Gram matrix operator: :math:`\symbf{X}^\top \symbf{X}` or
-    :math:`\symbf{X} \symbf{X}^\top`.
-
-    Given a matrix :math:`\symbf{X}` (which may be a fixed
-    :class:`torch.Tensor` or a trainable
-    :class:`~torch_openreml.covariance.matrix.Matrix`), this operator
-    computes its Gram product in the direction specified at construction:
+    Compute the inner products of the columns or rows of a matrix.
 
     .. math::
 
@@ -32,31 +20,27 @@ class Gram(Operator):
             \symbf{X} \symbf{X}^\top & \text{if } gram\_type = \texttt{"xxt"}
         \end{cases}
 
-    If :math:`\symbf{X}` has shape ``(n, m)``, then ``"xtx"`` yields an
-    ``(m, m)`` matrix and ``"xxt"`` yields an ``(n, n)`` matrix.
-
-    When :math:`\symbf{X}` is a
-    :class:`~torch_openreml.covariance.matrix.Matrix`, its parameters are
-    exposed through this operator and gradients are computed analytically
-    via the product rule.
+    For an ``(n, m)`` matrix, use ``gram_type="xtx"`` (the default) to
+    compare columns and get an ``(m, m)`` matrix. Use ``gram_type="xxt"``
+    to compare rows and get an ``(n, n)`` matrix. The operator computes
+    derivatives using the product rule.
     """
 
     def __init__(self, *args, gram_type="xtx", **kwargs):
         """
-        Initialise a Gram operator.
+        Choose which dimension of the input to compare.
 
         Args:
-            *args: Exactly one operand as positional arguments or a single
-                dict. The first is :math:`\\symbf{Z}`, the second
-                :math:`\\symbf{G}`.
-            **kwargs: Exactly one operand as keyword arguments.
-            gram_type (str): Which Gram product to compute. Must be one of
-                ``"xtx"`` (:math:`\\symbf{X}^\\top \\symbf{X}`) or
-                ``"xxt"`` (:math:`\\symbf{X} \\symbf{X}^\\top`).
-                Default: ``"xtx"``.
+            *args: One :class:`~torch_openreml.covariance.Matrix` or a
+                dictionary containing one named matrix.
+            gram_type (str, optional): Use ``"xtx"`` for
+                :math:`\\symbf{X}^\\top\\symbf{X}` (default) or ``"xxt"`` for
+                :math:`\\symbf{X}\\symbf{X}^\\top`.
+            **kwargs: Alternatively, pass the matrix as one named argument.
 
         Raises:
-            ValueError: If ``gram_type`` is not ``"xtx"`` or ``"xxt"``.
+            ValueError: If the operator receives multiple matrices or
+                ``gram_type`` is invalid.
 
         Example:
 
