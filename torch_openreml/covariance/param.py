@@ -15,11 +15,10 @@ from torch_openreml.covariance.transform import TransformIdentity
 
 def simple_param_specs(n, default=None, trans=None):
     """
-    Create a parameter specification dictionary with ``n`` parameters.
+    Create ``n`` free parameters with the same initial value and transform.
 
-    Each parameter is named ``"theta_0"``, ``"theta_1"``, ..., is not fixed,
-    and uses a common transform for all parameters. All parameters share the
-    same default value.
+    Names start at ``theta_0`` and follow numerical order. Each parameter
+    gets its own copy of the default tensor.
 
     Args:
         n (int): Number of parameters to create.
