@@ -1,16 +1,5 @@
 """
-Adapter for reparameterising an existing covariance matrix.
-
-This module provides :class:`Adapter`, which wraps an existing
-:class:`~torch_openreml.covariance.matrix.Matrix` and exposes a different
-set of parameters.  A user-supplied mapping function translates the
-adapter's parameters into the wrapped matrix's (adaptee's) parameters,
-enabling custom reparameterisations (e.g. combining, splitting, or
-constraining parameters).
-
-Classes:
-    Adapter:
-        Wraps a matrix with a new parameterisation.
+Use a differentiable function to change how a matrix is parameterised.
 """
 
 import torch
@@ -20,22 +9,19 @@ from torch_openreml.covariance.transform import TransformIdentity
 
 class Adapter(Matrix):
     r"""
-    Reparameterise an existing covariance matrix with a new set of parameters.
+    Express an existing matrix in terms of a new set of free parameters.
 
-    An :class:`Adapter` wraps an *adaptee* matrix and exposes a user-defined
-    set of parameters.  A callable ``param_map`` translates the adapter's
-    parameter tensor into the parameter tensor expected by the adaptee:
+    The function ``param_map`` converts the adapter's free parameters into
+    the free parameters of the wrapped matrix (``adaptee``). For example,
+    you can make two variances depend on a single parameter.
 
     .. math::
         \symbf{V}(\boldsymbol{\theta}) =
         \symbf{V}_{\text{adaptee}}\!\big(f(\boldsymbol{\theta})\big)
 
-    where :math:`f` is ``param_map`` and :math:`\boldsymbol{\theta}` are the
-    adapter's free parameters.
-
-    Gradients are computed via the chain rule: the adaptee's gradient with
-    respect to its own parameters is pulled back through the Jacobian of
-    ``param_map``.
+    Here :math:`f` is ``param_map``. The wrapped matrix still applies its
+    own transforms to the mapped values. The adapter uses the chain rule
+    to combine the derivatives of the matrix and the mapping.
     """
 
     _repr_single_line = False
@@ -74,9 +60,9 @@ class Adapter(Matrix):
             adaptee = DiagonalMatrix(2)
 
             def param_map(params):
-                # params[0] drives one variance; the other is 1 - params[0]
+                # DiagonalMatrix expects log standard deviations.
                 p = torch.sigmoid(params[0])
-                return torch.stack([p, 1 - p])
+                return 0.5 * torch.log(torch.stack([p, 1 - p]))
 
             param_specs = {
                 "logit": {
@@ -146,9 +132,9 @@ class Adapter(Matrix):
         :meth:`__call__`, and the matrix is never inverted densely.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Raises:
             NotImplementedError: If the adaptee has no closed-form inverse;
@@ -169,7 +155,7 @@ class Adapter(Matrix):
 
             def param_map(params):
                 p = torch.sigmoid(params[0])
-                return torch.stack([p, 1 - p])
+                return 0.5 * torch.log(torch.stack([p, 1 - p]))
 
             param_specs = {
                 "logit": {
@@ -206,9 +192,9 @@ class Adapter(Matrix):
         :meth:`__call__`, and the matrix is never factorised densely.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Raises:
             NotImplementedError: If the adaptee has no closed-form Cholesky
@@ -230,7 +216,7 @@ class Adapter(Matrix):
 
             def param_map(params):
                 p = torch.sigmoid(params[0])
-                return torch.stack([p, 1 - p])
+                return 0.5 * torch.log(torch.stack([p, 1 - p]))
 
             param_specs = {
                 "logit": {
@@ -249,36 +235,21 @@ class Adapter(Matrix):
 
     def reset_intermediates(self):
         """
-        Clear the intermediate caches of this adapter and its adaptee.
-
-        Extends :meth:`~torch_openreml.covariance.matrix.Matrix.reset_intermediates`,
-        which clears this adapter's own cache, by clearing the cache of the
-        wrapped adaptee, whose intermediate results the adapter's calls
-        produce.
+        Clear cached results for the adapter and the wrapped matrix.
         """
         super().reset_intermediates()
         self.adaptee.reset_intermediates()
 
     def enable_cache(self):
         """
-        Enable intermediate caching on this adapter and its adaptee.
-
-        Extends :meth:`~torch_openreml.covariance.matrix.Matrix.enable_cache`,
-        which enables caching on this adapter, by enabling it on the wrapped
-        adaptee. A nested adaptee continues the propagation through this same
-        override.
+        Enable caching for the adapter and the wrapped matrix.
         """
         super().enable_cache()
         self.adaptee.enable_cache()
 
     def disable_cache(self):
         """
-        Disable intermediate caching on this adapter and its adaptee.
-
-        Extends :meth:`~torch_openreml.covariance.matrix.Matrix.disable_cache`,
-        which disables caching on this adapter and clears its cache, by
-        disabling caching on the wrapped adaptee and clearing its cache. A
-        nested adaptee continues the propagation through this same override.
+        Disable caching and clear cached results for the adapter and the wrapped matrix.
         """
         super().disable_cache()
         self.adaptee.disable_cache()

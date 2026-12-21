@@ -16,16 +16,20 @@ import torch
 
 class AR1Matrix(Matrix):
     r"""
-    First-order autoregressive covariance matrix.
+    Model correlations between equally spaced observations with an AR(1) process.
 
     .. math::
         \symbf{V}_{ij} = \sigma^2 \rho^{|i - j|}
 
-    Covariance decays geometrically with the lag between observations.
-    The variance :math:`\sigma^2 > 0` is enforced by
-    :class:`~torch_openreml.covariance.transform.TransformExpPow2` and the
-    correlation :math:`\rho \in (-1, 1)` is enforced by a sigmoid scaled
-    to :math:`(-1, 1)` by default.
+    Each observation has variance :math:`\sigma^2`. Adjacent observations
+    have correlation :math:`\rho`, and observations two positions apart
+    have correlation :math:`\rho^2`. The magnitude of the correlation
+    decreases with distance. Negative values of :math:`\rho` give
+    alternating signs.
+
+    By default, :class:`~torch_openreml.covariance.transform.TransformExpPow2`
+    maps the first free parameter to a positive variance. A scaled sigmoid
+    maps the second to a correlation in :math:`(-1, 1)`.
     """
 
   
@@ -34,16 +38,14 @@ class AR1Matrix(Matrix):
         Initialize an AR(1) covariance matrix of size ``n x n``.
 
         Args:
-            n (int, list, tuple or pandas.Series): Matrix dimension, or a
-                vector whose distinct values determine the dimension.
-                For a pandas Series, the index is ignored.
-            param_specs (dict): Parameter specifications. Keys should be strings
-                representing parameter names. Values should be dictionaries
-                containing the specification for each parameter. Each specification
-                dictionary should contain the keys ``"fixed"``, ``"default"``, and ``"trans"``,
-                representing whether the parameter is fixed or free (bool), the
-                default value (1D torch.Tensor), and the transform (:class:`~torch_openreml.covariance.transform.Transform`),
-                respectively.
+            n (int, list, tuple or pandas.Series): Number of rows and columns.
+                If you supply group labels, the matrix has one row and column
+                per distinct group. For example, ``["A", "B", "A"]`` gives a
+                ``2 × 2`` matrix. The index of a pandas Series is ignored.
+            param_specs (dict, optional): Custom settings for each parameter.
+                Map each name to a dictionary with ``"fixed"`` (bool), ``"default"``
+                (a one-dimensional tensor) and ``"trans"`` (a transform).
+                Omit this argument to use the built-in settings.
 
         Example:
 
@@ -111,9 +113,9 @@ class AR1Matrix(Matrix):
         :math:`1 / (\\sigma^2 (1 - \\rho^2))`.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` inverse of the constructed matrix.
@@ -169,9 +171,9 @@ class AR1Matrix(Matrix):
         the cached ``rho_power`` with no new intermediate.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` lower-triangular Cholesky factor of
@@ -205,8 +207,8 @@ class AR1Matrix(Matrix):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or

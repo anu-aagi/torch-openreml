@@ -1,13 +1,7 @@
 """
-Covariance propagation operator.
+Compute the contribution of random effects to the response covariance.
 
-This module provides a covariance propagation operator that transforms
-a covariance matrix through a design matrix, for use in linear
-mixed-effects models.
-
-Classes:
-    CovariancePropagation:
-        A covariance propagation operator :math:`V = Z G Z^\\top`.
+See :class:`CovariancePropagation` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -16,22 +10,19 @@ import torch
 
 class CovariancePropagation(Operator):
     r"""
-    Covariance propagation operator.
+    Compute the contribution of random effects to the response covariance.
 
     .. math::
         \symbf{V} = \symbf{Z} \symbf{G} \symbf{Z}^\top
 
-    Propagates the covariance matrix :math:`\symbf{G}` through the design
-    matrix :math:`\symbf{Z}`. The first operand is treated as
-    :math:`\symbf{Z}` and the second as :math:`\symbf{G}`. Either or both
-    may be trainable :class:`~torch_openreml.covariance.matrix.Matrix`
-    instances or fixed :class:`torch.Tensor` values.
+    Pass the design ``Z`` of shape ``(n, q)`` first and the covariance
+    ``G`` of shape ``(q, q)`` second. The result is the ``(n, n)`` covariance
+    between observations due to those random effects. To include the
+    residual covariance as well, use
+    :class:`~torch_openreml.covariance.MarginalCovariance`.
 
-    This structure arises naturally in linear mixed-effects models where
-    :math:`\symbf{Z}` is the random-effect design matrix and
-    :math:`\symbf{G}` is the random-effect covariance matrix, giving the
-    random-effect contribution :math:`\symbf{Z}\symbf{G}\symbf{Z}^\top`
-    to the marginal covariance.
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
     """
 
     def __init__(self, *args, **kwargs):
@@ -96,8 +87,8 @@ class CovariancePropagation(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Applies the product rule to :math:`\\symbf{V} = \\symbf{Z} \\symbf{G} \\symbf{Z}^\\top`:
 

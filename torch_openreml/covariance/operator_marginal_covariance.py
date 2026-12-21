@@ -1,17 +1,7 @@
 """
-Marginal covariance operator.
+Combine random-effect and residual covariances for the observed responses.
 
-This module provides a covariance operator for the marginal covariance of a
-linear mixed-effects model,
-
-.. math::
-
-    \\symbf{V} = \\symbf{R} + \\symbf{Z}\\symbf{G}\\symbf{Z}^{\\top}.
-
-Classes:
-    MarginalCovariance:
-        Marginal covariance built from design, random-effect and residual
-        operands.
+See :class:`MarginalCovariance` for the input shapes and an example.
 """
 
 import torch
@@ -21,32 +11,27 @@ from torch_openreml.covariance.operator import Operator
 
 class MarginalCovariance(Operator):
     r"""
-    Marginal covariance operator.
+    Combine random-effect and residual covariances for the observed responses.
 
     .. math::
 
         \symbf{V}
         = \symbf{R} + \symbf{Z}\symbf{G}\symbf{Z}^{\top}
 
-    The operator has exactly three named operands:
+    For ``n`` observations and ``q`` random coefficients, supply three
+    operands in this order.
 
-    - ``Z``: the incidence matrix, an :math:`n \times q` tensor or
-      :class:`~torch_openreml.covariance.matrix.Matrix`;
-    - ``G``: the random-effect covariance, a :math:`q \times q`
-      :class:`~torch_openreml.covariance.matrix.Matrix` or fixed tensor;
-    - ``R``: the residual covariance, an :math:`n \times n`
-      :class:`~torch_openreml.covariance.matrix.Matrix` or fixed tensor.
+    * ``Z`` is the random-effect design of shape ``(n, q)``.
+    * ``G`` is the random-effect covariance of shape ``(q, q)``.
+    * ``R`` is the residual covariance of shape ``(n, n)``.
 
-    Parameters are namespaced by these operand names. A parameter
-    ``sigma^2`` of a term ``gen`` inside a block-diagonal ``G`` is exposed as
-    ``G/gen/sigma^2``. If ``Z`` is itself parameterised, its parameters are
-    exposed as ``Z/...`` and come before ``G`` and ``R``, preserving the
-    parameter order :math:`[\\symbf{Z}, \\symbf{G}, \\symbf{R}]`.
+    The result has shape ``(n, n)``. Parameter names include the path
+    to the corresponding operand. For example, a variance ``sigma^2``
+    in a block named ``gen`` inside ``G`` appears as ``G/gen/sigma^2``.
+    Free parameters of ``Z`` come before those of ``G`` and ``R``.
 
-    This is the operator used by
-    :class:`~torch_openreml.mixed_model_reml.MixedModelREML`. It is not a
-    general sum: it enforces the design/covariance shapes and evaluates
-    :math:`\\symbf{R} + \\symbf{Z}\\symbf{G}\\symbf{Z}^{\\top}` directly.
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
     """
 
     def __init__(self, *args, **kwargs):
@@ -120,9 +105,9 @@ class MarginalCovariance(Operator):
         Evaluate :math:`\symbf{R} + \symbf{Z}\symbf{G}\symbf{Z}^{\top}`.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The :math:`n \times n` marginal covariance.
@@ -170,9 +155,9 @@ class MarginalCovariance(Operator):
         are propagated through these expressions.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             tuple: ``(grad, grad_names)``, where ``grad`` has shape

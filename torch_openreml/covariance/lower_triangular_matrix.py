@@ -20,7 +20,7 @@ import torch
 
 class LowerTriangularMatrix(Matrix):
     r"""
-    Lower triangular matrix parameterised by its lower-triangular entries.
+    Build a rectangular matrix with zeros above the main diagonal.
 
     The matrix has free parameters for all entries on or below the diagonal
     (i.e., :math:`j \le i` and :math:`j < m`). Entries above the diagonal
@@ -44,21 +44,19 @@ class LowerTriangularMatrix(Matrix):
         the diagonal, all using :class:`~torch_openreml.covariance.transform.TransformIdentity`
         (unconstrained).
 
-        For pandas Series supplied as ``n`` or ``m``, only distinct values
-        determine each dimension. Series indexes are ignored.
+        You can specify each dimension as a number or a sequence of labels.
+        For example, ``n=["A", "B", "A"]`` and ``m=3`` give two rows and
+        three columns. Repeated labels count once. If you supply pandas
+        Series, their indexes are ignored.
 
         Args:
-            n (int, list, tuple or pandas.Series): Number of rows, or a vector
-                of levels whose distinct elements define it.
-            m (int, list, tuple or pandas.Series): Number of columns, or a
-                vector of levels whose distinct elements define it.
-            param_specs (dict): Parameter specifications. Keys should be strings
-                representing parameter names. Values should be dictionaries
-                containing the specification for each parameter. Each specification
-                dictionary should contain the keys ``"fixed"``, ``"default"``, and ``"trans"``,
-                representing whether the parameter is fixed or free (bool), the
-                default value (1D torch.Tensor), and the transform (:class:`~torch_openreml.covariance.transform.Transform`),
-                respectively.
+            n (int, list, tuple or pandas.Series): Row count or row labels.
+            m (int, list, tuple or pandas.Series): Column count or
+                column labels.
+            param_specs (dict, optional): Custom settings for each parameter.
+                Map each name to a dictionary with ``"fixed"`` (bool), ``"default"``
+                (a one-dimensional tensor) and ``"trans"`` (a transform).
+                Omit this argument to use the built-in settings.
 
         Example:
 
@@ -78,7 +76,6 @@ class LowerTriangularMatrix(Matrix):
         .. jupyter-execute::
 
             mat.grad(free_params)
-
         """
         n = self.resolve_dim(n)
         m = self.resolve_dim(m)
@@ -112,8 +109,8 @@ class LowerTriangularMatrix(Matrix):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or

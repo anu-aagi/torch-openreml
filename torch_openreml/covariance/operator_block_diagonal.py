@@ -1,13 +1,7 @@
 """
-Block diagonal covariance matrix operator.
+Place matrices along the diagonal in the order supplied.
 
-This module provides a block diagonal covariance matrix formed from two
-or more constituent covariance matrices, for use in linear mixed-effects
-models.
-
-Classes:
-    BlockDiagonal:
-        A block diagonal covariance matrix operator.
+See :class:`BlockDiagonal` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -16,16 +10,18 @@ import torch
 
 class BlockDiagonal(Operator):
     r"""
-   Block diagonal covariance matrix formed from two or more operands.
+    Place matrices along the diagonal in the order supplied.
 
-   .. math::
-       \symbf{V} = \mathrm{blockdiag}(\symbf{V}_0, \symbf{V}_1, \ldots)
+    .. math::
+        \symbf{V} = \mathrm{blockdiag}(\symbf{V}_0, \symbf{V}_1, \ldots)
 
-   Each operand contributes a contiguous block along the diagonal.
-   Parameters and gradients are namespaced by operand name and aggregated
-   into a single joint parameter tensor, following the convention of
-   :class:`~torch_openreml.covariance.operator.Operator`.
-   """
+    Entries outside the blocks are zero. For example, combining two
+    square covariance matrices of sizes ``p`` and ``q`` gives a square
+    matrix of size ``p + q`` with zero covariance between the two groups.
+
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
+    """
 
     def __init__(self, *args, **kwargs):
         """
@@ -123,9 +119,9 @@ class BlockDiagonal(Operator):
             inverse and raises.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` inverse of the composite matrix.
@@ -170,9 +166,9 @@ class BlockDiagonal(Operator):
             composite has no Cholesky factor and raises.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` lower-triangular factor of the
@@ -198,8 +194,8 @@ class BlockDiagonal(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Evaluates each operand's gradient via
         :meth:`~torch_openreml.covariance.operator.Operator.operands_grad`,

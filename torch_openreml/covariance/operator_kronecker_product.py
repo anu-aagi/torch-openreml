@@ -1,12 +1,7 @@
 """
-Kronecker product covariance operator.
+Compute the Kronecker product of two matrices.
 
-This module provides a Kronecker product operator for combining two
-covariance matrices, for use in linear mixed-effects models.
-
-Classes:
-    KroneckerProduct:
-        A Kronecker product covariance operator :math:`V = A \\otimes B`.
+See :class:`KroneckerProduct` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -15,16 +10,17 @@ import torch
 
 class KroneckerProduct(Operator):
     r"""
-    Kronecker product of two covariance matrices.
+    Compute the Kronecker product of two matrices.
 
     .. math::
         \symbf{V} = \symbf{A} \otimes \symbf{B}
 
-    If :math:`\symbf{A}` is :math:`m \times m` and :math:`\symbf{B}` is
-    :math:`n \times n`, the result is an :math:`mn \times mn` matrix. Either
-    or both operands may be trainable
-    :class:`~torch_openreml.covariance.matrix.Matrix` instances or fixed
-    :class:`torch.Tensor` values.
+    Each entry of the first matrix scales a copy of the second matrix.
+    For inputs of shape ``(m, n)`` and ``(p, q)`` the result has shape
+    ``(m * p, n * q)``.
+
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
     """
 
     def __init__(self, *args, **kwargs):
@@ -104,9 +100,9 @@ class KroneckerProduct(Operator):
             inverse and raises.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` inverse of the composite matrix.
@@ -147,9 +143,9 @@ class KroneckerProduct(Operator):
             composite has no Cholesky factor and raises.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` lower-triangular factor of the
@@ -172,8 +168,8 @@ class KroneckerProduct(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Applies the product rule: if :math:`\\symbf{V} = \\symbf{A} \\otimes \\symbf{B}`
         then the gradient with respect to :math:`\\theta_{\\symbf{A}}` is

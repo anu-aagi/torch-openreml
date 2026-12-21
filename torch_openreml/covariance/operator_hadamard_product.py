@@ -1,12 +1,7 @@
 """
-Hadamard product covariance operator.
+Multiply corresponding entries of two matrices.
 
-This module provides a Hadamard (element-wise) product operator for
-combining two covariance matrices, for use in linear mixed-effects models.
-
-Classes:
-    HadamardProduct:
-        A Hadamard product covariance operator :math:`V = A \\odot B`.
+See :class:`HadamardProduct` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -15,14 +10,16 @@ import torch
 
 class HadamardProduct(Operator):
     r"""
-    Hadamard (element-wise) product of two covariance matrices.
+    Multiply corresponding entries of two matrices.
 
     .. math::
         \symbf{V} = \symbf{A} \odot \symbf{B}
 
-    Both operands must have the same shape. Either or both may be trainable
-    :class:`~torch_openreml.covariance.matrix.Matrix` instances or fixed
-    :class:`torch.Tensor` values.
+    Both inputs must have the same shape. The result keeps that shape.
+    Use :class:`~torch_openreml.covariance.Product` for matrix multiplication.
+
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
     """
 
     def __init__(self, *args, **kwargs):
@@ -82,8 +79,8 @@ class HadamardProduct(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Applies the product rule: if :math:`\\symbf{V} = \\symbf{A} \\odot \\symbf{B}`
         then the gradient with respect to :math:`\\theta_{\\symbf{A}}` is

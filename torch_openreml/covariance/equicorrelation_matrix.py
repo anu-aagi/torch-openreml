@@ -25,13 +25,12 @@ class EquicorrelationMatrix(Matrix):
     is the matrix of ones. All diagonal entries equal one and all
     off-diagonal entries equal :math:`\rho`.
 
-    For :math:`\symbf{V}` to be positive definite, the correlation parameter
-    must satisfy :math:`\rho > -1/(n-1)`. The default transform enforces this
-    by mapping an unconstrained scalar through a sigmoid scaled to
-    :math:`(-1/(n-1),\, 1)`.
+    For a positive-definite matrix, the correlation must satisfy
+    :math:`-1/(n-1) < \rho < 1`. The default transform maps a free
+    parameter into this interval using a scaled sigmoid.
 
-    Unlike :class:`~torch_openreml.covariance.CompoundSymmetricMatrix`, this
-    matrix has no variance parameter.
+    Use :class:`~torch_openreml.covariance.CompoundSymmetricMatrix` to
+    estimate a common variance as well as the correlation.
     """
 
     def __init__(self, n, param_specs=None):
@@ -39,16 +38,14 @@ class EquicorrelationMatrix(Matrix):
         Initialize an equicorrelation matrix of size ``n x n``.
 
         Args:
-            n (int, list, tuple or pandas.Series): Matrix dimension, or a
-                vector whose distinct values determine the dimension.
-                For a pandas Series, the index is ignored.
-            param_specs (dict): Parameter specifications. Keys should be strings
-                representing parameter names. Values should be dictionaries
-                containing the specification for each parameter. Each specification
-                dictionary should contain the keys ``"fixed"``, ``"default"``, and ``"trans"``,
-                representing whether the parameter is fixed or free (bool), the
-                default value (1D torch.Tensor), and the transform (:class:`~torch_openreml.covariance.transform.Transform`),
-                respectively.
+            n (int, list, tuple or pandas.Series): Number of rows and columns.
+                If you supply group labels, the matrix has one row and column
+                per distinct group. For example, ``["A", "B", "A"]`` gives a
+                ``2 × 2`` matrix. The index of a pandas Series is ignored.
+            param_specs (dict, optional): Custom settings for each parameter.
+                Map each name to a dictionary with ``"fixed"`` (bool), ``"default"``
+                (a one-dimensional tensor) and ``"trans"`` (a transform).
+                Omit this argument to use the built-in settings.
 
         Example:
 
@@ -120,9 +117,9 @@ class EquicorrelationMatrix(Matrix):
             - \\frac{\\rho\\,\\symbf{J}_n}{(1 - \\rho)(1 + (n - 1)\\rho)}
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` inverse of the constructed matrix.
@@ -164,9 +161,9 @@ class EquicorrelationMatrix(Matrix):
         diagonal is positive.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` lower-triangular Cholesky factor of
@@ -200,8 +197,8 @@ class EquicorrelationMatrix(Matrix):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or
