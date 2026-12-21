@@ -1,0 +1,227 @@
+"""Parse lme4-style formulas without evaluating R or Python expressions.
+
+:func:`~torch_openreml.formula.parse_formula` expands interactions, nested
+groups and independent random terms before examining any data. The design
+builder determines the number of coefficients from the observed levels.
+
+The parsed data types live in :mod:`torch_openreml.formula.parser_types`.
+"""
+
+import re
+
+from torch_openreml.formula.parser_types import Effects, FormulaSpec, RandomTerm
+
+
+_TOKEN = re.compile(r"`[^`]+`|(?:[^\W\d]|\.[^\W\d])[\w.]*|\|\||[01~+*():/|\-]")
+
+
+def _tokenize(formula):
+    if not isinstance(formula, str):
+        raise TypeError("formula must be a string")
+    pos = 0
+    while pos < len(formula):
+        if formula[pos].isspace():
+            pos += 1
+            continue
+        match = _TOKEN.match(formula, pos)
+        if not match:
+            raise ValueError(f"Unsupported formula syntax near {formula[pos:]!r}")
+        yield match.group()
+        pos = match.end()
+
+
+def _column_name(token):
+    if token is None or token in ("0", "1") or token[0] in "~+*():/|-":
+        raise ValueError(f"Expected a column name, got {token!r}")
+    return token.strip("`")
+
+
+def _add_unique_terms(terms, new):
+    """Deduplicate interactions independent of variable order."""
+    seen = {frozenset(t) for t in terms}
+    for term in new:
+        key = frozenset(term)
+        if key not in seen:
+            terms.append(term)
+            seen.add(key)
+
+
+class _Parser:
+    """Parse sums, products and interactions in increasing order of precedence."""
+
+    def __init__(self, tokens):
+        self.tokens = tokens
+        self.pos = 0
+        self.intercept = True
+        self.order = {}
+        self.random = []
+
+    @property
+    def current_token(self):
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
+
+    def consume_token(self):
+        token = self.current_token
+        self.pos += 1
+        return token
+
+    def expect_token(self, token):
+        if self.current_token != token:
+            raise ValueError(f"Expected {token!r}, got {self.current_token!r}")
+        self.consume_token()
+
+    def parse_atom(self):
+        if self.current_token == "(":
+            self.consume_token()
+            terms = self.parse_additive()
+            self.expect_token(")")
+            return terms
+        name = _column_name(self.consume_token())
+        self.order.setdefault(name, len(self.order))
+        return [(name,)]
+
+    def parse_product(self):
+        left = self.parse_interaction()
+        while self.current_token == "*":
+            self.consume_token()
+            right = self.parse_interaction()
+            interactions = [tuple(dict.fromkeys(a + b)) for a in left for b in right]
+            _add_unique_terms(left, right)
+            _add_unique_terms(left, interactions)
+        return left
+
+    def parse_interaction(self):
+        # R gives ':' higher precedence than '*'.
+        left = self.parse_atom()
+        while self.current_token == ":":
+            self.consume_token()
+            right = self.parse_atom()
+            interactions = [tuple(dict.fromkeys(a + b)) for a in left for b in right]
+            left = []
+            _add_unique_terms(left, interactions)
+        return left
+
+    def parse_additive(self, allow_random=False):
+        terms = []
+        sign = self.consume_token() if self.current_token in ("+", "-") else "+"
+        while True:
+            if self.current_token in ("1", "0"):
+                self.intercept = (self.consume_token() == "1") == (sign == "+")
+            elif allow_random and self.current_token == "(" and self._current_group_has_bar():
+                if sign == "-":
+                    raise ValueError("Subtracting random terms is unsupported")
+                self.parse_random_term()
+            else:
+                new = self.parse_product()
+                if sign == "+":
+                    _add_unique_terms(terms, new)
+                else:
+                    removed = {frozenset(t) for t in new}
+                    terms = [t for t in terms if frozenset(t) not in removed]
+            if self.current_token not in ("+", "-"):
+                break
+            sign = self.consume_token()
+        return terms
+
+    def _current_group_has_bar(self):
+        depth = 0
+        for tok in self.tokens[self.pos :]:
+            if tok == "(":
+                depth += 1
+            elif tok == ")":
+                depth -= 1
+                if not depth:
+                    return False
+            elif tok in ("|", "||") and depth == 1:
+                return True
+        return False
+
+    def parse_effects(self, allow_random=False):
+        terms = self.parse_additive(allow_random)
+        ordered = tuple(tuple(sorted(t, key=self.order.get)) for t in sorted(terms, key=len))
+        return Effects(self.intercept, ordered)
+
+    @classmethod
+    def _parse_effects_from_tokens(cls, tokens):
+        parser = cls(tokens)
+        effects = parser.parse_effects()
+        parser.expect_token(None)
+        return effects
+
+    def parse_random_term(self):
+        self.expect_token("(")
+        start = self.pos
+        while self.current_token not in ("|", "||"):
+            self.consume_token()
+        effects = self._parse_effects_from_tokens(self.tokens[start : self.pos])
+        split = self.consume_token() == "||"
+        if not effects.intercept and not effects.terms:
+            raise ValueError("A random term must have at least one coefficient")
+        if split:
+            blocks = [Effects(True, ())] if effects.intercept else []
+            blocks.extend(Effects(False, (t,)) for t in effects.terms)
+        else:
+            blocks = [effects]
+
+        # g/h/k expands to g, g:h, g:h:k. Use tuples to avoid label collisions.
+        group = [_column_name(self.consume_token())]
+        while self.current_token in (":", "/"):
+            if self.consume_token() == "/":
+                self.random.extend(RandomTerm(b, tuple(group), split) for b in blocks)
+            group.append(_column_name(self.consume_token()))
+        self.expect_token(")")
+        self.random.extend(RandomTerm(b, tuple(group), split) for b in blocks)
+
+
+def parse_formula(formula, *, one_sided=False):
+    """Expand a model formula or a one-sided random-effect selection.
+
+    A model has the form ``y ~ fixed + (effects | group)``. An intercept
+    is implicit in each design. Use ``0`` or ``- 1`` to remove it, ``+``
+    and ``-`` to add and remove fixed terms, and parentheses for grouping.
+    The interaction ``a:b`` binds more tightly than ``*``. The expression
+    ``a*b`` expands to ``a + b + a:b``. Backticks quote column names.
+
+    Each bar term creates an independent block. The grouping expression
+    ``g/h`` expands to ``g`` and ``g:h``. Double bars split the intercept
+    and slope terms into separate blocks. Numeric slope and grouping-level
+    checks take place when the design is built.
+
+    Args:
+        formula (str): Model formula, or a one-sided formula when
+            ``one_sided=True``. Calls, powers and the ``.`` shorthand
+            are unsupported.
+        one_sided (bool, optional): If ``True``, accept ``~0`` or one-sided
+            random terms such as ``~(1 | g)`` for prediction. Defaults to
+            ``False``.
+
+    Returns:
+        FormulaSpec: Expanded terms without any data-dependent encoding.
+
+    Raises:
+        TypeError: If the formula is not a string.
+        ValueError: If the syntax is invalid or unsupported, the response
+            is a fixed predictor, or the selection contains fixed terms.
+
+    Example:
+
+    .. jupyter-execute::
+
+        from torch_openreml.formula import parse_formula
+
+        spec = parse_formula("y ~ a*b + (1 | g/h)")
+        print(spec.fixed.terms)
+        print([term.group for term in spec.random])
+        print([term.label for term in parse_formula("y ~ x + (x || g)").random])
+    """
+    parser = _Parser(list(_tokenize(formula)))
+    response = None if one_sided else _column_name(parser.consume_token())
+    parser.expect_token("~")
+    fixed = parser.parse_effects(allow_random=True)
+    if parser.current_token is not None:
+        raise ValueError(f"Unexpected token {parser.current_token!r} in formula {formula!r}")
+    if one_sided and (fixed.terms or (fixed.intercept and not parser.random)):
+        raise ValueError("re_form must be '~0' or a one-sided random-effects formula")
+    if response is not None and response in fixed.variables:
+        raise ValueError("The response cannot be a fixed predictor")
+    return FormulaSpec(formula, response, fixed, tuple(parser.random))
