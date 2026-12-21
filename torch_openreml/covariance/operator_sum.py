@@ -1,14 +1,7 @@
 """
-Sum covariance operator.
+Add covariance matrices of the same shape.
 
-This module provides a Sum operator for combining multiple covariance
-matrices additively, typically used to represent multi-component variance
-structures in linear mixed-effects models.
-
-Classes:
-    Sum:
-        A covariance operator representing
-        :math:`V = \\sum_i A_i`, where all operands share the same shape.
+See :class:`Sum` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -16,20 +9,17 @@ import torch
 
 class Sum(Operator):
     r"""
-    Sum of multiple covariance matrices.
+    Add covariance matrices of the same shape.
 
     .. math::
         \symbf{V} = \sum_{i=1}^{k} \symbf{A}_i
 
-    where each :math:`\symbf{A}_i` is a covariance matrix of the same
-    shape. This operator represents additive covariance structures,
-    commonly used in linear mixed-effects models to combine multiple
-    variance components (e.g., genetic, environmental, and residual).
+    Use this operator to combine independent sources of variation.
+    For example, add the covariance due to genetic effects to the
+    residual covariance for the same observations.
 
-    All operands must evaluate to matrices of identical shape. Each
-    operand may be a trainable
-    :class:`~torch_openreml.covariance.matrix.Matrix` or a fixed
-    :class:`torch.Tensor`.
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
     """
     
     def __init__(self, *args, **kwargs):
@@ -70,8 +60,8 @@ class Sum(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Since :math:`\\symbf{V} = \\sum_i \\symbf{A}_i`, the gradient with
         respect to each operand's parameters is simply the operand's own
