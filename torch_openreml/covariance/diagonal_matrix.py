@@ -15,14 +15,14 @@ import torch
 
 class DiagonalMatrix(Matrix):
     r"""
-    Diagonal covariance matrix with one variance parameter per entry.
+    Model independent effects with a separate variance for each effect.
 
     .. math::
         \symbf{V} = \mathrm{diag}(\sigma^2_0, \ldots, \sigma^2_{n-1})
 
-    Each diagonal entry is parameterised by a single unconstrained scalar
-    transformed to a positive variance via :class:`~torch_openreml.covariance.transform.TransformExpPow2`
-    by default. Off-diagonal entries are always zero.
+    By default, each free parameter is a log standard deviation.
+    :class:`~torch_openreml.covariance.transform.TransformExpPow2` converts
+    it to a positive variance. All off-diagonal entries are zero.
     """
   
     def __init__(self, n, param_specs=None):
@@ -30,16 +30,14 @@ class DiagonalMatrix(Matrix):
         Initialize a diagonal covariance matrix of size ``n x n``.
 
         Args:
-            n (int, list, tuple or pandas.Series): Matrix dimension, or a
-                vector whose distinct values determine the dimension.
-                For a pandas Series, the index is ignored.
-            param_specs (dict): Parameter specifications. Keys should be strings
-                representing parameter names. Values should be dictionaries
-                containing the specification for each parameter. Each specification
-                dictionary should contain the keys ``"fixed"``, ``"default"``, and ``"trans"``,
-                representing whether the parameter is fixed or free (bool), the
-                default value (1D torch.Tensor), and the transform (:class:`~torch_openreml.covariance.transform.Transform`),
-                respectively.
+            n (int, list, tuple or pandas.Series): Number of rows and columns.
+                If you supply group labels, the matrix has one row and column
+                per distinct group. For example, ``["A", "B", "A"]`` gives a
+                ``2 × 2`` matrix. The index of a pandas Series is ignored.
+            param_specs (dict, optional): Custom settings for each parameter.
+                Map each name to a dictionary with ``"fixed"`` (bool), ``"default"``
+                (a one-dimensional tensor) and ``"trans"`` (a transform).
+                Omit this argument to use the built-in settings.
 
         Example:
 
@@ -59,7 +57,6 @@ class DiagonalMatrix(Matrix):
         .. jupyter-execute::
 
             mat.grad(free_params)
-
         """
         n = self.resolve_dim(n)
 
@@ -87,9 +84,9 @@ class DiagonalMatrix(Matrix):
         :math:`\\symbf{V}^{-1} = \\mathrm{diag}(1 / \\sigma^2_0, \\ldots, 1 / \\sigma^2_{n-1})`.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` inverse of the constructed matrix.
@@ -121,9 +118,9 @@ class DiagonalMatrix(Matrix):
         variances, so the factor carries their square roots.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` lower-triangular Cholesky factor of
@@ -146,8 +143,8 @@ class DiagonalMatrix(Matrix):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or
