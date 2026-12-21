@@ -1,14 +1,7 @@
 """
-Stack covariance operator.
+Join matrices vertically in the order supplied.
 
-This module provides a Stack operator for binding multiple covariance
-matrices on top of one another (row-wise), for use in linear mixed-effects
-models.
-
-Classes:
-    Stack:
-        A row-wise stacked covariance operator
-        :math:`V = [A_0 ; A_1 ; \\ldots]`.
+See :class:`Stack` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -17,15 +10,20 @@ import torch
 
 class Stack(Operator):
     r"""
-    Row-wise stacking (vertical concatenation) of covariance matrices.
+    Join matrices vertically in the order supplied.
 
     .. math::
         \symbf{V} = \begin{bmatrix} \symbf{A}_0 \\ \symbf{A}_1 \\ \vdots \end{bmatrix}
 
-    Each operand is placed on top of the previous one (row-wise). All
-    operands must have the same number of columns. Each operand may be a
-    trainable :class:`~torch_openreml.covariance.matrix.Matrix` or a fixed
-    :class:`torch.Tensor`.
+    All matrices must have the same number of columns. When stacking
+    design matrices, use the same predictors in the same column order.
+    For example, stacking data from two sites puts the observations
+    from the first site above those from the second.
+
+    Use :class:`~torch_openreml.covariance.Augment` to join matrices side by side.
+
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
     """
 
     def __init__(self, *args, **kwargs):
@@ -90,8 +88,8 @@ class Stack(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Each parameter's gradient is a matrix of the same shape as
         :math:`\\symbf{V}`, with the operand's block placed in its
