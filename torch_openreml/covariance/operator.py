@@ -1,16 +1,5 @@
 """
-Operator base class for composite covariance matrices.
-
-This module provides an abstract base class for combining multiple
-covariance matrices into a single composite structure. Operators
-delegate parameter management, transforms, and gradient computation
-to their constituent operands, presenting a unified
-:class:`~torch_openreml.covariance.matrix.Matrix` interface to the rest
-of the library.
-
-Classes:
-    Operator:
-        Base class for composite covariance matrix operators.
+Combine matrices and track the parameters and derivatives of each input.
 """
 
 from functools import reduce
@@ -19,38 +8,27 @@ import torch
 
 class Operator(Matrix):
     r"""
-    Abstract base class for composite covariance matrix operators.
+    Base class for combining matrices into a single matrix.
 
-    An operator combines one or more
-    :class:`~torch_openreml.covariance.matrix.Matrix` instances and optional
-    fixed :class:`torch.Tensor` operands into a single covariance matrix.
-    Parameters and gradients are namespaced by operand — a parameter
-    ``"sigma^2"`` belonging to operand ``"residual"`` is exposed as
-    ``"residual/sigma^2"`` in the combined :attr:`param_names`.
+    Pass the operands by position, by keyword or in one dictionary.
+    Use only one of these forms per call. At least one operand must be a
+    :class:`~torch_openreml.covariance.Matrix`. Tensor operands stay fixed.
 
-    Operands may be passed as positional arguments, as keyword arguments,
-    or as a single dictionary. Mixing positional and keyword arguments is
-    not permitted. Positional operands are assigned names ``"op_0"``,
-    ``"op_1"``, etc.
+    The operator prefixes each parameter name with its operand name.
+    For example, the parameter ``sigma^2`` in an operand named ``residual``
+    appears as ``residual/sigma^2`` in :attr:`param_names`. Positional
+    operands receive names such as ``op_0`` and ``op_1``.
 
-    At least one operand must be a
-    :class:`~torch_openreml.covariance.matrix.Matrix` instance. Pure-tensor
-    operands are treated as fixed matrices with no free parameters.
+    All operands use the same dtype and device. The operator checks these
+    sources in order and uses the first available pair.
 
-    Every operand is built on a single dtype and device, resolved once for the
-    whole composite:
+    1. The supplied free parameters.
+    2. The defaults for free parameters, or all defaults if none are free.
+    3. The PyTorch defaults.
 
-    1. the input parameters (``free_params``);
-    2. the free-parameter defaults of the :class:`Matrix` operands, or all
-       parameter defaults when no operand has a free parameter;
-    3. the default dtype and device of Torch.
-
-    In case 2 the dtype and the device must be equal across all
-    :class:`Matrix` operands, including any nested inside nested operators, or
-    a :class:`ValueError` is raised. :class:`Matrix` operands follow the
-    resolved dtype and device through the parameter tensor they receive, and
-    fixed tensor operands are cast to it.
-
+    When parameter defaults determine the dtype and device, they must
+    agree across all operands, including nested matrices. A mismatch raises
+    ``ValueError``. Fixed tensors are converted to the chosen dtype and device.
     """
 
     _repr_single_line = False
@@ -183,13 +161,12 @@ class Operator(Matrix):
 
     def build_params(self, free_params=None, include_fixed=True, trans=True, out_format="tensor"):
         """
-        Construct the full parameter tensor by delegating to each operand.
+        Collect parameter values in operand order.
 
-        Splits ``free_params`` into per-operand slices according to each
-        operand's :attr:`~torch_openreml.covariance.matrix.Matrix.num_free_params`,
-        calls :meth:`~torch_openreml.covariance.matrix.Matrix.build_params` on
-        each :class:`~torch_openreml.covariance.matrix.Matrix` operand, and
-        concatenates the results. Fixed tensor operands are skipped.
+        Each matrix receives its own slice of the free parameters and applies
+        :meth:`~torch_openreml.covariance.Matrix.build_params`. Fixed tensors
+        contribute no parameters. Use ``out_format="dict"`` to see which
+        operand each parameter belongs to.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D tensor of free parameters
@@ -213,7 +190,7 @@ class Operator(Matrix):
             parameter names to value tensors.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the wrong
                 length, or if ``free_params`` is a dict with missing or
                 unexpected keys.
@@ -338,7 +315,7 @@ class Operator(Matrix):
             device are the resolved ones.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the wrong
                 length, or if ``free_params`` is a dict with missing or
                 unexpected keys.
@@ -405,7 +382,7 @@ class Operator(Matrix):
             dict: Maps each path to the matrix the node evaluated to.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the wrong
                 length, or if ``free_params`` is a dict with missing or
                 unexpected keys.
@@ -480,7 +457,7 @@ class Operator(Matrix):
             are views of it.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the wrong
                 length, or if ``free_params`` is a dict with missing or
                 unexpected keys.
@@ -549,7 +526,7 @@ class Operator(Matrix):
             dict: Maps each path to the node's ``(grad, grad_names)`` pair.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the wrong
                 length, or if ``free_params`` is a dict with missing or
                 unexpected keys.
@@ -690,7 +667,7 @@ class Operator(Matrix):
             :attr:`operands`.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the
                 wrong length, or if ``free_params`` is a dict with missing
                 or unexpected keys.
@@ -779,7 +756,7 @@ class Operator(Matrix):
             the order of :attr:`operands`.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the
                 wrong length, or if ``free_params`` is a dict with missing
                 or unexpected keys.
