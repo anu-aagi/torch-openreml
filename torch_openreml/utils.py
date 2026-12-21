@@ -84,22 +84,25 @@ def get_dtype(*args):
 
 def numeric_to_design_matrix(*args, dtype=None, device=None):
     """
-    Build a design matrix with one column per numeric vector.
+    Combine numeric vectors into a design matrix.
 
-    Pass one-dimensional inputs of equal length. Values are paired
-    by position. Pandas Series indexes are ignored, so supply
-    every vector in the same observation order.
+    Each input vector becomes a column of the design matrix, and each
+    row represents an observation. All input vectors must have the same
+    length and contain observations in the same order.
+
+    If pandas Series are supplied, their indexes are ignored.
 
     Args:
-        *args (torch.Tensor, list, tuple or pd.Series): One or more numeric vectors
-            of equal length. Lists, tuples and pd.Series are converted to tensors.
+        *args (torch.Tensor, list, tuple or pd.Series): One or more
+            one-dimensional vectors, one for each numeric variable.
         dtype (torch.dtype, optional): Desired dtype of the matrix.
             Defaults to the PyTorch default dtype.
         device (torch.device, optional): Desired device of the matrix.
             Defaults to the PyTorch default device.
 
     Returns:
-        torch.Tensor: Design matrix of shape ``(n, num_args)``.
+        torch.Tensor: A matrix of shape ``(n, p)`` for ``n`` observations
+        and ``p`` input vectors.
 
     Raises:
         ValueError: If no inputs are provided, or if inputs have
@@ -110,12 +113,12 @@ def numeric_to_design_matrix(*args, dtype=None, device=None):
 
     .. jupyter-execute::
 
-        import torch
         from torch_openreml.utils import numeric_to_design_matrix
 
-        x1 = torch.tensor([1.0, 2.0, 3.0])
-        x2 = torch.tensor([4.0, 5.0, 6.0])
-        numeric_to_design_matrix(x1, x2)
+        # Each row contains one person's height and weight.
+        height = [170, 165, 180]
+        weight = [65, 55, 80]
+        numeric_to_design_matrix(height, weight)
     """
 
     if len(args) == 0:
@@ -155,28 +158,29 @@ def augment(*args):
     """
     Join design matrices side by side in the order supplied.
 
-    For example, combining matrices with two and three columns gives
-    a matrix with five columns. Each row must refer to the same observation
-    in every input.
+    Each matrix must contain the same observations in the same order.
+    For example, if the first row of one matrix describes plot A, the
+    first row of every other matrix must also describe plot A.
 
     Args:
         *args (torch.Tensor): Two or more design matrices with the same
             number of rows.
 
     Returns:
-        torch.Tensor: Concatenated matrix of shape
-        ``(n, sum of columns across all inputs)``.
+        torch.Tensor: A matrix with the same number of rows as the inputs
+        and all their columns, starting with those of the first matrix.
 
     Example:
 
     .. jupyter-execute::
 
-        import torch
-        from torch_openreml.utils import augment
+        from torch_openreml.covariance import DummyMatrix
+        from torch_openreml.utils import augment, numeric_to_design_matrix
 
-        x1 = torch.ones(4, 2)
-        x2 = torch.zeros(4, 3)
-        augment(x1, x2)
+        # The three plots have both a rainfall measurement and a soil type.
+        rainfall = numeric_to_design_matrix([45, 38, 52])
+        soil = DummyMatrix(["clay", "sand", "clay"])
+        augment(rainfall, soil())
     """
     return torch.cat(args, dim=1)
 
@@ -184,9 +188,12 @@ def interaction(*args, sep="\u22C8"):
     """
     Combine categorical labels into one interaction label per observation.
 
-    For example, ``interaction(["A", "B"], ["1", "2"], sep="-")`` returns
-    ``["A-1", "B-2"]``. Supply the factors in the same observation order.
-    If their lengths differ, the result stops at the shortest input.
+    Supply one list of labels per factor, with observations in the same
+    order in every list. For example, a plot in block ``"B1"`` of replicate
+    ``"R2"`` gets the label ``"R2-B1"`` when ``sep="-"``.
+
+    If the lists have different lengths, the function stops at the end
+    of the shortest list and ignores any remaining labels.
 
     Args:
         *args (list or tuple of str): One or more sequences of labels.
@@ -194,7 +201,7 @@ def interaction(*args, sep="\u22C8"):
             Defaults to ``"⋈"`` (U+22C8, the bowtie symbol).
 
     Returns:
-        list of str: One label for each position shared by all inputs.
+        list of str: One combined label per observation, in input order.
 
     Raises:
         ValueError: If no inputs are provided.
@@ -206,9 +213,9 @@ def interaction(*args, sep="\u22C8"):
 
         from torch_openreml.utils import interaction
 
-        a = ["control", "control", "treatment"]
-        b = ["male", "female", "male"]
-        interaction(a, b)
+        replicate = ["R1", "R1", "R2"]
+        block = ["B1", "B2", "B1"]
+        interaction(replicate, block, sep="-")
     """
     if len(args) == 0:
         raise ValueError("At least one input is required.")
