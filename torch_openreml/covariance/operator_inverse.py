@@ -1,12 +1,7 @@
 """
-Inverse covariance operator.
+Compute the inverse of a square matrix.
 
-This module provides an inverse operator for inverting a covariance
-matrix, for use in linear mixed-effects models.
-
-Classes:
-    Inverse:
-        An inverse covariance operator :math:`V = A^{-1}`.
+See :class:`Inverse` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -15,13 +10,13 @@ import torch
 
 class Inverse(Operator):
     r"""
-    Inverse of a covariance matrix.
+    Compute the inverse of a square matrix.
 
     .. math::
         \symbf{V} = \symbf{A}^{-1}
 
-    The operand must be square. The operand may be a trainable
-    :class:`~torch_openreml.covariance.matrix.Matrix` instance.
+    The matrix must be invertible at the supplied parameter values.
+    Evaluation uses :func:`torch.linalg.inv`.
     """
 
     def __init__(self, *args, **kwargs):
@@ -91,9 +86,9 @@ class Inverse(Operator):
             meaningless result instead of an error.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` inverse of the composite matrix.
@@ -113,8 +108,8 @@ class Inverse(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Differentiating :math:`\\symbf{A} \\symbf{A}^{-1} = \\symbf{I}` gives
         the gradient with respect to :math:`\\theta_{\\symbf{A}}`:
