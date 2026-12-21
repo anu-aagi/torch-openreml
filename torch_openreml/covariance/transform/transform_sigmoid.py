@@ -1,9 +1,5 @@
 """
-Sigmoid transform module for bounded parameter mappings.
-
-Provides a differentiable bijective transform from
-:math:`\\mathbb{R}_{0+} \\rightarrow (0, 1)` using the
-logistic sigmoid function.
+Map real values to the open interval (0, 1) with the logistic function.
 
 Classes:
     TransformSigmoid:
@@ -37,7 +33,7 @@ class TransformSigmoid(Transform):
         Apply the sigmoid transform.
 
         Args:
-            x (torch.Tensor): Input tensor in :math:`\mathbb{R}_{0+}`.
+            x (torch.Tensor): Tensor of real values.
 
         Returns:
             torch.Tensor: Element-wise :math:`\frac{1}{1 + e^{-x}}`.
@@ -80,7 +76,7 @@ class TransformSigmoid(Transform):
 
     def grad(self, x):
         r"""
-        Compute derivative of :math:`\sigma(x)` for chain rule propagation.
+        Compute the derivative of :math:`\sigma(x)`.
 
         Note:
             .. math::

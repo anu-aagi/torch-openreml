@@ -1,9 +1,5 @@
 """
-Power transform module for parameter mappings.
-
-Provides a differentiable transform from
-:math:`\\mathbb{R} \\rightarrow \\mathbb{R}` using a configurable
-power function.
+Raise each input to a specified power.
 
 Classes:
     TransformPow:
@@ -16,18 +12,16 @@ import torch
 
 class TransformPow(Transform):
     r"""
-    Power transform with configurable exponent.
-
-
-    .. note::
-
-        Negative values raised to non-integer exponents return ``torch.nan``
-        with the same shape as the input; this can occur in both the forward and
-        inverse computations.
+    Raise each element to the power :math:`p`.
 
     .. math::
 
         f(x) = x^p
+
+    A negative base with a non-integer exponent gives ``torch.nan``.
+    This also applies to the inverse, which uses the exponent :math:`1/p`.
+    For the default ``p=2``, the inverse returns the non-negative square
+    root, so it cannot recover the sign of a negative input.
     """
 
     domain = "\u211D"
@@ -90,7 +84,7 @@ class TransformPow(Transform):
 
     def grad(self, x):
         r"""
-        Compute derivative of :math:`x^p` for chain rule propagation.
+        Compute the derivative of :math:`x^p`.
 
         Note:
             .. math::

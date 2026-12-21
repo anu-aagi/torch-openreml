@@ -1,9 +1,5 @@
 """
-Exponential transform module for constrained parameter mappings.
-
-Provides a set of differentiable bijective transforms from
-:math:`\\mathbb{R} \\rightarrow \\mathbb{R}_{+}` using different
-exponential bases.
+Map real values to positive values using base e, 2 or 10.
 
 Classes:
     TransformExp:
@@ -66,7 +62,7 @@ class TransformExp(Transform):
         Apply the inverse transform (natural logarithm).
 
         Args:
-            x (torch.Tensor): Input tensor in :math:`\mathbb{R}_{+}`.
+            x (torch.Tensor): Tensor of strictly positive values.
 
         Returns:
             torch.Tensor: :math:`\log(x)`.
@@ -84,7 +80,7 @@ class TransformExp(Transform):
 
     def grad(self, x):
         r"""
-        Compute derivative of :math:`e^x` for chain rule propagation.
+        Compute the derivative of :math:`e^x`.
 
         Args:
             x (torch.Tensor): Input tensor.
@@ -149,10 +145,10 @@ class TransformExp2(Transform):
 
     def inverse(self, x):
         r"""
-        Apply inverse base-2 logarithm.
+        Recover the input by taking the base-2 logarithm.
 
         Args:
-            x (torch.Tensor): Input tensor in :math:`\mathbb{R}_{+}`.
+            x (torch.Tensor): Tensor of strictly positive values.
 
         Returns:
             torch.Tensor: :math:`\log_{2}(x)`.
@@ -172,7 +168,7 @@ class TransformExp2(Transform):
 
     def grad(self, x):
         r"""
-        Compute derivative of :math:`2^x`.
+        Compute the derivative of :math:`2^x`.
 
         Note:
             .. math::
@@ -243,10 +239,10 @@ class TransformExp10(Transform):
 
     def inverse(self, x):
         r"""
-        Apply inverse base-10 logarithm.
+        Recover the input by taking the base-10 logarithm.
 
         Args:
-            x (torch.Tensor): Input tensor in :math:`\mathbb{R}_{+}`.
+            x (torch.Tensor): Tensor of strictly positive values.
 
         Returns:
             torch.Tensor: :math:`\log_{10}(x)`.
@@ -266,7 +262,7 @@ class TransformExp10(Transform):
 
     def grad(self, x):
         r"""
-        Compute derivative of :math:`10^x`.
+        Compute the derivative of :math:`10^x`.
 
         Note:
             .. math::

@@ -1,8 +1,5 @@
 """
-Identity transform module for unconstrained parameter mappings.
-
-Provides a trivial bijective transform from
-:math:`\\mathbb{R} \\rightarrow \\mathbb{R}` that leaves inputs unchanged.
+Leave parameter values unchanged.
 
 Classes:
     TransformIdentity:
@@ -78,7 +75,7 @@ class TransformIdentity(Transform):
 
     def grad(self, x):
         r"""
-        Compute derivative of :math:`f(x) = x` for chain rule propagation.
+        Compute the derivative of :math:`f(x) = x`.
 
         Args:
             x (torch.Tensor): Input tensor.

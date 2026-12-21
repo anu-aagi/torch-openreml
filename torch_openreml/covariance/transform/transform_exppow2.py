@@ -1,9 +1,5 @@
 """
-Scaled exponential transform module for constrained parameter mappings.
-
-Provides a differentiable bijective transform from
-:math:`\\mathbb{R} \\rightarrow \\mathbb{R}_{0+}` using a natural
-exponential with exponent scaled by 2.
+Convert log standard deviations to variances by exponentiating twice the input.
 
 Classes:
     TransformExpPow2:
@@ -16,7 +12,7 @@ import torch
 
 class TransformExpPow2(Transform):
     r"""
-    Exponential transform with exponent scaled by 2.
+    Map a log standard deviation to a positive variance.
 
     .. math::
 
@@ -57,10 +53,10 @@ class TransformExpPow2(Transform):
 
     def inverse(self, x):
         r"""
-        Apply the inverse transform.
+        Recover the log standard deviation from a variance.
 
         Args:
-            x (torch.Tensor): Input tensor in :math:`\mathbb{R}_{0+}`.
+            x (torch.Tensor): Tensor of strictly positive values.
 
         Returns:
             torch.Tensor: :math:`\frac{\log(x)}{2}`.
@@ -80,7 +76,7 @@ class TransformExpPow2(Transform):
 
     def grad(self, x):
         r"""
-        Compute derivative of :math:`e^{2x}` for chain rule propagation.
+        Compute the derivative of :math:`e^{2x}`.
 
         Note:
             .. math::

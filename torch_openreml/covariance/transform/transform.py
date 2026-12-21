@@ -1,15 +1,5 @@
 """
-Abstract and composite transform system.
-
-This module defines a base abstraction for mathematical transforms
-and a composition mechanism for chaining multiple transforms together.
-
-Classes:
-    Transform:
-        Abstract base class defining forward, inverse, and derivative behavior.
-
-    TransformChain:
-        Composition of multiple transforms applied sequentially.
+Define parameter transforms and combine them into a sequence.
 """
 
 from abc import ABC, abstractmethod
@@ -17,11 +7,11 @@ from abc import ABC, abstractmethod
 
 class Transform(ABC):
     """
-    Abstract base class for mathematical transforms.
+    Base class for element-wise parameter transforms.
 
-    A transform maps inputs from a domain to a codomain, and defines
-    a forward operation, its inverse, and a chain rule factor for
-    differentiation through the transform.
+    Call a transform on the free parameter to get the value used in the
+    matrix. Use :meth:`inverse` to convert a value back to the input scale
+    and :meth:`grad` to evaluate the derivative on that scale.
     """
 
     #: Domain of the transform.
@@ -59,13 +49,13 @@ class Transform(ABC):
     @abstractmethod
     def grad(self, x):
         """
-        Compute the derivative factor for chain rule propagation.
+        Evaluate the derivative of the transform at its input.
 
         Args:
-            x: Input value at which to evaluate the derivative factor.
+            x: Value on the original input scale.
 
         Returns:
-            Scalar or tensor representing the local Jacobian/derivative.
+            The derivative at ``x``, evaluated element by element.
         """
         pass
 
@@ -84,11 +74,10 @@ class Transform(ABC):
 
 class TransformChain(Transform):
     """
-    Composition of multiple Transform objects applied sequentially.
+    Apply a sequence of transforms as a single operation.
 
-    The chain behaves as a single transform:
-    forward pass applies transforms in order, while inverse applies them
-    in reverse order.
+    For ``TransformChain([a, b])``, the forward result is ``b(a(x))``.
+    The inverse applies ``b.inverse`` first and then ``a.inverse``.
     """
 
     def __init__(self, chain):
@@ -164,11 +153,10 @@ class TransformChain(Transform):
 
     def grad(self, x):
         """
-        Compute chain rule factor for the full composed transform.
+        Compute the derivative of the full sequence using the chain rule.
 
-        Note:
-            This assumes local derivatives are evaluated consistently
-            along the forward pass.
+        Each derivative is evaluated at the input to that transform. For
+        two transforms ``a`` and ``b``, the result is ``a.grad(x) * b.grad(a(x))``.
 
         Args:
             x: Input value in the original domain.

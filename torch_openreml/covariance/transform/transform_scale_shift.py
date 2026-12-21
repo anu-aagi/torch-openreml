@@ -1,9 +1,5 @@
 """
-Scale-shift transform module for affine parameter mappings.
-
-Provides a differentiable bijective transform from
-:math:`\\mathbb{R} \\rightarrow \\mathbb{R}` using a configurable
-affine function.
+Multiply each input by a scale factor and add an offset.
 
 Classes:
     TransformScaleShift:
@@ -62,7 +58,7 @@ class TransformScaleShift(Transform):
 
     def inverse(self, x):
         r"""
-        Apply the inverse transform.
+        Subtract the offset and divide by the scale factor, which must be nonzero.
 
         Args:
             x (torch.Tensor): Input tensor in :math:`\mathbb{R}`.
@@ -85,7 +81,7 @@ class TransformScaleShift(Transform):
 
     def grad(self, x):
         r"""
-        Compute derivative of :math:`ax + b` for chain rule propagation.
+        Compute the derivative of :math:`ax + b`.
 
         Args:
             x (torch.Tensor): Input tensor.
