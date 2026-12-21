@@ -1,12 +1,7 @@
 """
-Matrix product covariance operator.
+Multiply two matrices in the order supplied.
 
-This module provides a matrix product operator for combining two
-covariance matrices, for use in linear mixed-effects models.
-
-Classes:
-    Product:
-        A matrix product covariance operator :math:`V = A B`.
+See :class:`Product` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -15,16 +10,17 @@ import torch
 
 class Product(Operator):
     r"""
-    Matrix product of two covariance matrices.
+    Multiply two matrices in the order supplied.
 
     .. math::
         \symbf{V} = \symbf{A} \symbf{B}
 
-    If :math:`\symbf{A}` is :math:`m \times n` and :math:`\symbf{B}` is
-    :math:`n \times p`, the result is an :math:`m \times p` matrix. Either
-    or both operands may be trainable
-    :class:`~torch_openreml.covariance.matrix.Matrix` instances or fixed
-    :class:`torch.Tensor` values.
+    For inputs of shape ``(m, n)`` and ``(n, p)`` the result has shape
+    ``(m, p)``. Use :class:`~torch_openreml.covariance.HadamardProduct`
+    to multiply corresponding entries.
+
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
     """
 
     def __init__(self, *args, **kwargs):
@@ -103,9 +99,9 @@ class Product(Operator):
             multiply to a square product.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` inverse of the composite matrix.
@@ -127,8 +123,8 @@ class Product(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Applies the product rule: if :math:`\\symbf{V} = \\symbf{A} \\symbf{B}`
         then the gradient with respect to :math:`\\theta_{\\symbf{A}}` is
