@@ -1,7 +1,6 @@
-r"""Frontend for mixed-model REML estimation.
+r"""Fit linear mixed models by restricted maximum likelihood (REML).
 
-This module provides the public :class:`MixedModelREML` entry point for
-linear mixed models
+:class:`MixedModelREML` fits models of the form
 
 .. math::
 
@@ -24,10 +23,10 @@ with marginal covariance
         \symbf{G}_i(\boldsymbol{\theta})
         \symbf{Z}_i(\boldsymbol{\theta})^\top.
 
-The frontend owns the structured model specification, the parameter
-ordering, and the choice of numerical method.  It does not implement the
-score or average-information algebra itself; that is delegated to the
-methods in :mod:`torch_openreml.methods`.
+Each term pairs a design matrix :math:`\symbf{Z}_i` with a covariance
+:math:`\symbf{G}_i`. The model combines these terms with the residual
+covariance :math:`\symbf{R}`. The numerical methods in
+:mod:`torch_openreml.methods` compute the score and average information.
 
 Classes:
     MixedModelREML
@@ -63,25 +62,27 @@ from torch_openreml.post import (
 
 
 class MixedModelREML:
-    r"""REML estimator for a structured linear mixed model.
+    r"""Fit a linear mixed model from design and covariance matrices.
 
-    The model is specified by zero or more random-effect terms and one
-    residual term, supplied with the keyword ``R``.  A random-effect term
-    is a ``(design, covariance)`` pair, where *design* is the incidence
-    matrix :math:`\symbf{Z}_i(\boldsymbol{\theta})`, either a fixed tensor
-    or a :class:`~torch_openreml.covariance.matrix.Matrix` — possibly
-    parameterised, in which case its free parameters are part of
-    :math:`\boldsymbol{\theta}` — and *covariance* is the
-    :class:`~torch_openreml.covariance.matrix.Matrix` for
-    :math:`\symbf{G}_i`, or a fixed two-dimensional tensor for a
-    parameter-free :math:`\symbf{G}_i`.  The residual term is a single
-    :class:`~torch_openreml.covariance.matrix.Matrix` for :math:`\symbf{R}`,
-    or a fixed two-dimensional tensor, which is wrapped in a
-    :class:`~torch_openreml.covariance.known_matrix.KnownMatrix`.  When
-    ``R`` is omitted it defaults to :math:`\sigma^2\symbf{I}`, with the
-    dimension inferred from the random-effect design.
+    Pass one ``(design, covariance)`` pair per random-effect term. For example,
+    ``MixedModelREML(group=(z, ScalarMatrix(q)))`` fits a common variance
+    for the ``q`` random coefficients represented by the columns of ``z``.
+    Call :meth:`optimize` with the response ``y`` and fixed-effect design
+    ``x`` to estimate the free parameters.
 
-    The constructor builds the composite marginal covariance
+    Each row of ``x`` and every random-effect design must describe the
+    same observation as the corresponding value in ``y``. For example,
+    if the first response is the yield of plot A, the first row of each
+    design matrix must describe plot A.
+
+    After fitting, use :meth:`blue` to estimate the fixed effects and
+    :meth:`blup_per_term` to predict the random effects by name.
+    :meth:`marginal_predict` uses only the fixed effects. :meth:`predict`
+    also includes the random effects. Both reuse the training data.
+
+    The model joins the design matrices side by side to form
+    :math:`\symbf{Z}` and places their covariance matrices along the
+    diagonal of :math:`\symbf{G}`. The marginal covariance is
 
     .. math::
 
@@ -89,78 +90,41 @@ class MixedModelREML:
         = \symbf{R}(\boldsymbol{\theta})
           + \symbf{Z}(\boldsymbol{\theta})
             \symbf{G}(\boldsymbol{\theta})
-            \symbf{Z}(\boldsymbol{\theta})^\top,
+            \symbf{Z}(\boldsymbol{\theta})^\top.
 
-    with :math:`\symbf{Z}(\boldsymbol{\theta})` the column-wise
-    augmentation of the :math:`\symbf{Z}_i(\boldsymbol{\theta})` and
-    :math:`\symbf{G}(\boldsymbol{\theta})` their block-diagonal
-    combination.  Score and average-information evaluation is then
-    dispatched to a numerical method:
-
-    * :class:`~torch_openreml.methods.cform.CForm` for one or more
-      random-effect blocks, with fixed or parameterised designs and
-      dense, invertible :math:`\symbf{G}` and :math:`\symbf{R}`;
-    * :class:`~torch_openreml.methods.marginal.Marginal` for the general
-      :math:`\symbf{V}`-based case, including multiple random-effect
-      blocks and approximate traces.
-
-    The method is selected by :attr:`method`, which is ``"auto"`` by
-    default.  With ``"auto"`` CForm is used when the model is eligible for
-    it and Marginal otherwise; if an eligible CForm fails, a warning is
-    emitted and Marginal is used instead.  ``"cform"`` and ``"marginal"``
-    force a particular method.  A configured
-    :class:`~torch_openreml.methods.cform.CForm` or
-    :class:`~torch_openreml.methods.marginal.Marginal` instance may also
-    be supplied, for example ``Marginal(trace_approx="auto")``; the
-    instance is stored on the model and reused across steps.
-
-    Free covariance parameters are ordered as
-    ``[free_params_Z, free_params_G, free_params_R]``.  A block with no free
-    parameters occupies a zero-length slice.  The fitted model keeps the
-    optimisation trace in :attr:`history`; use :meth:`optimize` for fitting
-    and :meth:`blue`, :meth:`blup`, :meth:`blup_per_term`, :meth:`build_params`, :meth:`marginal_predict`, :meth:`marginal_residual`, :meth:`predict`, :meth:`residual` and :meth:`loglik`
-    for post-fitting quantities.
+    The free parameter vector contains the parameters of ``Z``, then ``G``,
+    then ``R``. Fixed tensors contribute no parameters. Use
+    ``model.V.free_param_names`` to check the order before supplying
+    initial values.
 
     Args:
-        *args: Random-effect ``(design, covariance)`` pairs.
-        R: Residual covariance :math:`\symbf{R}`, either a
-            :class:`~torch_openreml.covariance.matrix.Matrix` or a fixed
-            two-dimensional tensor, which is wrapped in a
-            :class:`~torch_openreml.covariance.known_matrix.KnownMatrix`.
-            Defaults to ``None``, in which case
-            :math:`\sigma^2\symbf{I}` is used, i.e. a
-            :class:`~torch_openreml.covariance.scalar_matrix.ScalarMatrix`
-            whose dimension is inferred from the random-effect design.
-            ``R`` must be supplied explicitly when the model has no
-            random-effect terms, because the dimension cannot then be
-            inferred.
-        method: Numerical method used for score and average-information
-            evaluation.  ``"auto"`` (the default) uses
-            :class:`~torch_openreml.methods.cform.CForm` when the model is
-            eligible for it and
-            :class:`~torch_openreml.methods.marginal.Marginal` otherwise; if
-            an eligible CForm fails, a warning is emitted and Marginal is
-            used instead.  ``"cform"`` and ``"marginal"`` force one method; a
-            configured
-            :class:`~torch_openreml.methods.cform.CForm` or
-            :class:`~torch_openreml.methods.marginal.Marginal` instance is
-            stored on the model and reused across steps.  Any other value
-            behaves like ``"auto"``.
-        **kwargs: Named random-effect terms, each a ``(design,
-            covariance)`` pair.  Term names must be unique, and no term may
-            be named ``R`` (or ``method``).
+        *args: Random-effect pairs. For ``n`` observations and ``q`` random
+            coefficients in a term, supply an ``(n, q)`` design and a
+            ``(q, q)`` covariance. Each can be a fixed tensor or a
+            :class:`~torch_openreml.covariance.Matrix` with its own parameters.
+        R: Residual covariance of shape ``(n, n)``, as a matrix object or
+            a fixed tensor. By default, the model infers ``n`` from the design
+            and estimates a common residual variance :math:`\sigma^2` for
+            independent observations. Supply ``R`` explicitly if there are
+            no random effects.
+        method: By default, ``"auto"`` tries :class:`~torch_openreml.methods.CForm`
+            for models with random effects. It uses
+            :class:`~torch_openreml.methods.Marginal` for other models or if
+            CForm raises a ``RuntimeError``. The fallback emits a warning in
+            :meth:`ai_step` and runs silently in :meth:`loglik`. Choose
+            ``"cform"`` or ``"marginal"`` to force a method, or pass a configured
+            instance such as ``Marginal(trace_approx="auto")`` to reuse it
+            across iterations. Unrecognised strings behave like ``"auto"``.
+        **kwargs: Named random-effect pairs. Positional terms come first
+            and receive names such as ``random_term_0``. Names must be unique.
+            The keywords ``R`` and ``method`` are reserved.
 
     Raises:
-        TypeError: If a positional argument is not a ``(design,
-            covariance)`` pair, a design is not a tensor or
-            :class:`~torch_openreml.covariance.matrix.Matrix`, or a
-            covariance is not a
-            :class:`~torch_openreml.covariance.matrix.Matrix` or a fixed
-            two-dimensional tensor.
-        ValueError: If ``R`` is omitted and the model has no random-effect
-            terms, a term has the wrong length, a random-effect covariance
-            tensor is not two-dimensional, a term name is duplicated, or the
-            marginal covariance has no free parameters.
+        TypeError: If a positional term is neither a list nor a tuple, or
+            a design or covariance has an unsupported type.
+        ValueError: If a term is malformed, a name is repeated, a covariance
+            tensor has the wrong number of dimensions, the model has no free
+            parameters, or both ``R`` and the random effects are missing.
 
     Example:
 
@@ -170,13 +134,18 @@ class MixedModelREML:
         from torch_openreml import MixedModelREML
         from torch_openreml.covariance import ScalarMatrix, DummyMatrix
 
-        n, p = 100, 3
-        y = torch.randn(n)
-        x = torch.randn(n, p)
+        torch.manual_seed(0)
+        n = 100
+        x = torch.ones(n, 1)
         group = [f"g{i % 20}" for i in range(n)]
         z = DummyMatrix(group)
-        reml = MixedModelREML((z, ScalarMatrix(20)), R=ScalarMatrix(n))
-        free_param_names, free_params_hat = reml.optimize(y, x, torch.tensor([0.0, 0.0]), verbose=1)
+        # Simulate a common intercept, a group effect and independent noise.
+        y = 3.0 + z() @ torch.randn(20) + 0.5 * torch.randn(n)
+
+        reml = MixedModelREML(group=(z, ScalarMatrix(20)))
+        names, estimates = reml.optimize(y, x)
+        print(reml.is_converged())
+        reml.blup_per_term()["group"]
     """
 
     def __init__(self, *args, R=None, method="auto", **kwargs):
@@ -276,7 +245,7 @@ class MixedModelREML:
 
     @property
     def V(self):
-        r"""Marginal covariance :math:`\symbf{V}(\boldsymbol{\theta})=\symbf{R}(\boldsymbol{\theta})+\symbf{Z}(\boldsymbol{\theta})\symbf{G}(\boldsymbol{\theta})\symbf{Z}(\boldsymbol{\theta})^\top`."""
+        r"""Marginal covariance :math:`\symbf{V} = \symbf{R} + \symbf{Z}\symbf{G}\symbf{Z}^\top`, or ``R`` alone for a model without random effects."""
         return self._v
 
     @property
@@ -286,45 +255,47 @@ class MixedModelREML:
 
     @property
     def G(self):
-        r"""Composite random-effect covariance :math:`\symbf{G}`."""
+        r"""Block-diagonal covariance of all random effects, or ``None`` if there are none."""
         return self._g
 
     @property
     def Z(self):
-        r"""Composite incidence matrix :math:`\symbf{Z}(\boldsymbol{\theta})`; it may carry its own free parameters."""
+        r"""Random-effect designs joined by columns, or ``None`` if there are no random effects."""
         return self._z
 
     @property
     def G_terms(self):
-        """Named ``(name, covariance)`` random-effect terms."""
+        """List of ``(name, covariance)`` pairs in model order."""
         return self._g_terms
 
     @property
     def Z_terms(self):
-        """Named ``(name, design)`` random-effect terms."""
+        """List of ``(name, design)`` pairs in model order."""
         return self._z_terms
 
     def __repr__(self):
         return repr(self.V)
 
     def ai_step(self, y=None, x=None, free_params=None, require_loglik=True):
-        r"""Evaluate one AI step with the selected method.
+        r"""Compute the score and average information (AI) at the given parameters.
 
-        The score and AI matrix are computed by
-        :class:`~torch_openreml.methods.cform.CForm` or
-        :class:`~torch_openreml.methods.marginal.Marginal`.  With
-        ``method="auto"`` CForm is used when the model is eligible for it and
-        Marginal otherwise; if an eligible CForm fails, a warning is emitted
-        and Marginal is used instead.
+        The score is the gradient of the restricted log-likelihood. The AI
+        matrix describes its curvature. Both use the same order as
+        ``self.V.free_param_names``, where ``k`` is the number of free parameters.
+        This call leaves the parameter values unchanged. Use :meth:`optimize`
+        to run the fitting loop.
+
+        In automatic mode, if CForm raises a ``RuntimeError``, this method
+        issues a warning and retries with Marginal.
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor, optional): Flat covariance-parameter
-                tensor, ordered as ``[free_params_Z, free_params_G,
-                free_params_R]``. Default: the last fitted iterate.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
             require_loglik (bool, optional): Whether to evaluate the
                 restricted log-likelihood.  Default: ``True``.
 
@@ -440,17 +411,19 @@ class MixedModelREML:
         return x
 
     def blue(self, y=None, x=None, free_params=None):
-        r"""Best linear unbiased estimator of the fixed effects.
+        r"""Compute the best linear unbiased estimates (BLUEs) of the fixed effects.
+
+        The model uses generalised least squares. The estimates follow the
+        column order of ``x``.
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate. If omitted, the last fitted parameters are used.
-                A ``ValueError`` is raised when no fit exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: Estimated fixed effects of shape ``(p,)``.
@@ -475,7 +448,7 @@ class MixedModelREML:
         return blue(y, x, self.V(free_params))
 
     def cov_blue(self, x=None, free_params=None):
-        r"""Covariance matrix of the fixed-effect BLUE.
+        r"""Return the covariance matrix of the fixed-effect estimates.
 
         The BLUE is
         :math:`\hat{\boldsymbol{\beta}} = (\symbf{X}^{\top}\symbf{V}^{-1}\symbf{X})^{-1} \symbf{X}^{\top}\symbf{V}^{-1}\symbf{y}`,
@@ -493,10 +466,10 @@ class MixedModelREML:
         Args:
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
                 Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate. If omitted, the last fitted parameters are used.
-                A ``ValueError`` is raised when no fit exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: BLUE covariance matrix of shape ``(p, p)``.
@@ -520,25 +493,23 @@ class MixedModelREML:
         return cov_blue(x, self.V(free_params))
 
     def var_blue(self, x=None, free_params=None):
-        r"""Variances of the fixed-effect BLUE.
+        r"""Return the sampling variance of each fixed-effect estimate.
 
-        This is the diagonal of :meth:`cov_blue`,
+        The result is the diagonal of :meth:`cov_blue`.
 
         .. math::
 
             \operatorname{Var}(\hat{\beta}_j)
             = \left[\left(\symbf{X}^{\top}\symbf{V}^{-1}\symbf{X}\right)^{-1}
-              \right]_{jj},
-
-        the sampling variance of each fixed-effect estimate.
+              \right]_{jj}.
 
         Args:
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
                 Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate. If omitted, the last fitted parameters are used.
-                A ``ValueError`` is raised when no fit exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: BLUE variances of shape ``(p,)``.
@@ -586,10 +557,10 @@ class MixedModelREML:
         Args:
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
                 Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate. If omitted, the last fitted parameters are used.
-                A ``ValueError`` is raised when no fit exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             tuple: ``(c11, c12, c21, c22)``, the blocks of
@@ -622,17 +593,16 @@ class MixedModelREML:
         return self._cform.c_inverse_blocks(self, x, free_params)
 
     def marginal_predict(self, y=None, x=None, free_params=None):
-        r"""Marginal fitted values at ``free_params``.
+        r"""Return fitted values using only the fixed effects.
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate. If omitted, the last fitted parameters are used.
-                A ``ValueError`` is raised when no fit exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: Marginal fitted values of shape ``(n,)``.
@@ -642,17 +612,16 @@ class MixedModelREML:
         return marginal_predict(y, x, self.V(free_params))
 
     def marginal_residual(self, y=None, x=None, free_params=None):
-        r"""Marginal residuals at ``free_params``.
+        r"""Subtract the fixed-effect fitted values from the observed responses.
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate. If omitted, the last fitted parameters are used.
-                A ``ValueError`` is raised when no fit exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: Marginal residuals of shape ``(n,)``.
@@ -662,7 +631,7 @@ class MixedModelREML:
         return marginal_residual(y, x, self.V(free_params))
 
     def blup(self, y=None, x=None, free_params=None):
-        r"""Best linear unbiased predictions of the random effects.
+        r"""Compute the best linear unbiased predictions (BLUPs) of the random effects.
 
         .. math::
 
@@ -672,14 +641,12 @@ class MixedModelREML:
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters in model order, or ``"last"`` / ``"best"`` to
-                select a fitted iterate. If omitted, the last fitted
-                parameters are used. A ``ValueError`` is raised when no fit
-                exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: Random-effect predictions of shape ``(q,)``.
@@ -718,7 +685,7 @@ class MixedModelREML:
         return blup(y, x, z, g, self.V(free_params))
 
     def cov_blup(self, x=None, free_params=None):
-        r"""Covariance matrix of the BLUPs.
+        r"""Return the covariance of the random-effect predictions (BLUPs).
 
         The BLUP is
         :math:`\hat{\symbf{b}} = \symbf{G}\symbf{Z}^{\top}\symbf{P}\symbf{y}`,
@@ -739,11 +706,10 @@ class MixedModelREML:
         Args:
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
                 Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters in model order, or ``"last"`` / ``"best"`` to
-                select a fitted iterate. If omitted, the last fitted
-                parameters are used. A ``ValueError`` is raised when no fit
-                exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: BLUP covariance matrix of shape ``(q, q)``.
@@ -781,21 +747,19 @@ class MixedModelREML:
         return cov_blup(x, z, g, self.V(free_params))
 
     def var_blup(self, x=None, free_params=None):
-        r"""Variances of the BLUPs.
+        r"""Return the sampling variance of each random-effect prediction.
 
-        This is the diagonal of :meth:`cov_blup`, the sampling variance of
-        each random-effect prediction.  The variance does not depend on the
-        response :math:`\symbf{y}`, only on the design and the covariance
-        parameters.
+        The result is the diagonal of :meth:`cov_blup`. For the variance of
+        the prediction errors, use the diagonal of the ``C22`` block from
+        :meth:`c_inverse_blocks`.
 
         Args:
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
                 Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters in model order, or ``"last"`` / ``"best"`` to
-                select a fitted iterate. If omitted, the last fitted
-                parameters are used. A ``ValueError`` is raised when no fit
-                exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: BLUP variances of shape ``(q,)``.
@@ -822,21 +786,20 @@ class MixedModelREML:
         return torch.diagonal(self.cov_blup(x, free_params))
 
     def blup_per_term(self, y=None, x=None, free_params=None):
-        r"""BLUPs split by random-effect term.
+        r"""Return random-effect predictions grouped by term name.
 
-        The combined BLUP is computed once, then sliced into the
-        random-effect term order used by the constructor. This shares one
-        factorization and one residual solve across all terms.
+        The model predicts all random effects together, then splits the
+        result in the order you supplied the terms. For example, a term
+        named ``group`` has predictions at ``model.blup_per_term()["group"]``.
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate. If omitted, the last fitted parameters are used.
-                A ``ValueError`` is raised when no fit exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             dict: Mapping from random-effect term name to its BLUP vector of
@@ -890,7 +853,7 @@ class MixedModelREML:
         return result
 
     def cov_blup_per_term(self, x=None, free_params=None):
-        r"""BLUP covariance matrices split by random-effect term.
+        r"""Return the covariance of the predictions within each random-effect term.
 
         The combined BLUP covariance is computed once, then sliced into the
         random-effect term order used by the constructor. Each entry is the
@@ -909,11 +872,10 @@ class MixedModelREML:
         Args:
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
                 Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters in model order, or ``"last"`` / ``"best"`` to
-                select a fitted iterate. If omitted, the last fitted
-                parameters are used. A ``ValueError`` is raised when no fit
-                exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             dict: Mapping from random-effect term name to its covariance
@@ -966,7 +928,7 @@ class MixedModelREML:
         return result
 
     def var_blup_per_term(self, x=None, free_params=None):
-        r"""BLUP variances split by random-effect term.
+        r"""Return the sampling variances of the predictions for each random-effect term.
 
         This is the diagonal of :meth:`cov_blup_per_term`,
 
@@ -983,11 +945,10 @@ class MixedModelREML:
         Args:
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
                 Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters in model order, or ``"last"`` / ``"best"`` to
-                select a fitted iterate. If omitted, the last fitted
-                parameters are used. A ``ValueError`` is raised when no fit
-                exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             dict: Mapping from random-effect term name to its variance vector
@@ -1023,21 +984,19 @@ class MixedModelREML:
         }
 
     def predict(self, y=None, x=None, free_params=None):
-        r"""Conditional fitted values including random effects.
+        r"""Return fitted values using both fixed and random effects.
 
         For a model with no random-effect terms this reduces to
         :meth:`marginal_predict`.
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters in model order, or ``"last"`` / ``"best"`` to
-                select a fitted iterate. If omitted, the last fitted
-                parameters are used. A ``ValueError`` is raised when no fit
-                exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: Conditional fitted values of shape ``(n,)``.
@@ -1072,31 +1031,32 @@ class MixedModelREML:
         return conditional_predict(y, x, z, g, self.V(free_params))
 
     def predict_new(self, x, z=None, free_params=None):
-        r"""Predictions at new rows from already-built design matrices.
+        r"""Predict responses for new observations using a fitted model.
 
-        This method only consumes materialised tensors: it does not encode
-        factors or construct the incidence matrix of new data. Build ``x``
-        and each ``z`` block in the training column order, then pass them
-        here. A single new observation is just a one-row batch. For a
-        ``DummyMatrix`` block, ``DummyMatrix.transform`` does that encoding
-        onto the training columns. The random-effect contribution uses the
-        BLUPs computed from the stored training data by :meth:`blup`.
+        Pass ``x`` alone for predictions based on the fixed effects. To
+        include random effects, also pass ``z``. Each row of ``x`` and ``z``
+        must describe the same new observation. Keep the columns of each
+        matrix in the order used for fitting.
+
+        If you used a :class:`~torch_openreml.covariance.DummyMatrix` for
+        groups, call its ``transform`` method with the new group labels.
+        A known group contributes its predicted effect from :meth:`blup`.
+        An unseen group gets a row of zeros and contributes no group effect.
 
         Args:
             x (torch.Tensor): Fixed-effect design matrix of shape
                 ``(n_new, p)`` with at least one row. It must have the same
                 columns as the training design, in the same order.
-            z (torch.Tensor, list, dict or None, optional): Incidence matrix
-                of new data. Either a full tensor of shape ``(n_new, q)``, a
-                list with one ``(n_new, q_i)`` block per random-effect term,
-                or a dict keyed by term name. Terms omitted from a dict
-                contribute zero, so the caller chooses the active terms by
-                what it supplies. ``None`` gives the population prediction,
-                ignoring the random effects. Default: ``None``.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters in model order, or ``"last"`` / ``"best"`` to
-                select a fitted iterate. If omitted, the last fitted
-                parameters are used.
+            z (torch.Tensor, list, dict or None, optional): Random-effect
+                design for the new observations. Supply a single matrix of
+                shape ``(n_new, q)`` or a list of ``(n_new, q_i)`` matrices
+                in model order. To include only some terms, pass a dictionary
+                mapping their names to matrices. Omitted terms contribute
+                zero. The default, ``None``, excludes all random effects.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Call
+                :meth:`optimize` first to store the training data.
 
         Returns:
             torch.Tensor: Predictions of shape ``(n_new,)``.
@@ -1122,9 +1082,9 @@ class MixedModelREML:
                 reml = MixedModelREML((z, ScalarMatrix(5)), R=ScalarMatrix(n))
                 reml.optimize(y, x, torch.zeros(2))
 
-                x_new = torch.zeros(2, 2)
-                z_new = torch.zeros(2, 5)
-                z_new[0, 0] = 1.0
+                # Two observations with the same predictors, in different groups.
+                x_new = torch.tensor([[1.0, 0.5], [1.0, 0.5]])
+                z_new = z.transform(["g0", "new_group"])
                 reml.predict_new(x_new, z_new)
         """
         if not isinstance(x, torch.Tensor):
@@ -1199,21 +1159,19 @@ class MixedModelREML:
         return predicted + z_full @ b_full
 
     def residual(self, y=None, x=None, free_params=None):
-        r"""Conditional residuals after removing fixed and random effects.
+        r"""Return observed responses minus the fitted values from :meth:`predict`.
 
         For a model with no random-effect terms this reduces to
         :meth:`marginal_residual`.
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters in model order, or ``"last"`` / ``"best"`` to
-                select a fitted iterate. If omitted, the last fitted
-                parameters are used. A ``ValueError`` is raised when no fit
-                exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             torch.Tensor: Conditional residuals of shape ``(n,)``.
@@ -1249,12 +1207,12 @@ class MixedModelREML:
         return conditional_residual(y, x, z, g, self.V(free_params))
 
     def get_free_params(self, select="last"):
-        r"""Return a covariance-parameter iterate from the history.
+        r"""Return the names and values of the free parameters from a recorded iteration.
 
         Args:
-            select (str, optional): ``"last"`` for the final iterate or
-                ``"best"`` for the iterate with the highest recorded
-                log-likelihood.  Default: ``"last"``.
+            select (str, optional): Use ``"last"`` (the default) for the final
+                iteration or ``"best"`` for the iteration with the highest
+                recorded log-likelihood.
 
         Returns:
             tuple: ``(free_param_names, free_params)``, where
@@ -1288,16 +1246,17 @@ class MixedModelREML:
         return self.V.free_param_names, self.history["free_params"][index]
 
     def build_params(self, free_params=None, include_fixed=True, trans=True, out_format="tensor"):
-        r"""Build covariance parameters from free parameters.
+        r"""Convert free parameters to the values used to build the model matrices.
 
-        This exposes the covariance model's ``build_params`` on the fitted
-        model, using the selected model parameters when ``free_params`` is
-        omitted.
+        By default, this returns all parameters after applying their transforms.
+        Use ``include_fixed=False, trans=False`` for the values on the scale
+        used by :meth:`optimize`.
 
         Args:
-            free_params (torch.Tensor, dict or str, optional): Free
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate.  If omitted, the last fitted parameters are used.
+            free_params (torch.Tensor, dict or str, optional): Supply a vector
+                or a dictionary keyed by parameter name. After fitting, use
+                ``"last"`` (the default) for the final iteration or ``"best"`` for
+                the highest recorded log-likelihood.
             include_fixed (bool, optional): Whether to include fixed
                 parameters in the output.  Default: ``True``.
             trans (bool, optional): Whether to apply parameter transforms.
@@ -1338,15 +1297,17 @@ class MixedModelREML:
         )
 
     def tree(self, free_params=None):
-        r"""Evaluate the covariance structure and return its path-keyed tree.
+        r"""Evaluate the covariance matrices and index the results by path.
 
         Args:
-            free_params (torch.Tensor, dict or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate.  If omitted, the last fitted parameters are used.
+            free_params (torch.Tensor, dict or str, optional): Supply a vector
+                or a dictionary keyed by parameter name. After fitting, use
+                ``"last"`` (the default) for the final iteration or ``"best"`` for
+                the highest recorded log-likelihood.
 
         Returns:
-            dict: Path-keyed covariance tree.
+            dict: Matrix values by path. The root ``"/"`` holds the marginal
+            covariance of the observations.
 
         Raises:
             ValueError: If no fitted parameters are available.
@@ -1374,11 +1335,13 @@ class MixedModelREML:
         return {"/": self.V(free_params)}
 
     def is_converged(self):
-        """Whether the log-likelihood and parameter update have settled.
+        """Check whether the latest iteration meets every enabled stopping criterion.
 
-        A step is accepted only when both enabled checks pass: the change in
-        log-likelihood is below ``tol_loglik`` and the largest absolute
-        parameter update is below ``tol_update``.
+        Returns:
+            bool: ``False`` until the model has recorded two iterations.
+            After that, the absolute change in log-likelihood must be below
+            ``tol_loglik`` and the largest absolute parameter change must be
+            below ``tol_update``. Only enabled checks count.
 
         Raises:
             ValueError: If no fit has been run yet, i.e. ``history`` is
@@ -1425,21 +1388,21 @@ class MixedModelREML:
         return updated, updated - free_params
 
     def loglik(self, y=None, x=None, free_params=None):
-        r"""Evaluate the restricted log-likelihood with the selected method.
+        r"""Evaluate the restricted log-likelihood and report which method ran.
 
-        With ``method="auto"`` CForm is used when the model is eligible for
-        it and Marginal otherwise.  A CForm failure falls back to Marginal
-        silently, because the value is often evaluated at a trial point.
+        The value omits the constant :math:`-(n-p)\log(2\pi)/2`.
+        In automatic mode, the model tries CForm when it has random effects.
+        If CForm raises a ``RuntimeError`` at a trial point, this method
+        retries with Marginal without issuing a warning.
 
         Args:
             y (torch.Tensor, optional): Response vector of shape ``(n,)``.
-                Default: the response stored by :meth:`optimize`.
+                Omit both ``y`` and ``x`` to reuse the data from :meth:`optimize`.
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
-                Default: the design stored by :meth:`optimize`.
-            free_params (torch.Tensor or str, optional): Covariance
-                parameters, or ``"last"`` / ``"best"`` to select a fitted
-                iterate. If omitted, the last fitted parameters are used.
-                A ``ValueError`` is raised when no fit exists.
+            free_params (torch.Tensor or str, optional): Free parameters in
+                model order. Use ``"last"`` (the default) for the final iteration
+                or ``"best"`` for the highest recorded log-likelihood. Before
+                fitting, supply a tensor.
 
         Returns:
             tuple: ``(loglik, method)``.  ``loglik`` is a scalar tensor with
@@ -1503,37 +1466,38 @@ class MixedModelREML:
         fallback_eta=1e-3,
         armijo_slack=1e-7,
     ):
-        r"""Run the AI-REML optimisation loop with Armijo backtracking.
+        r"""Estimate the free parameters by average-information REML (AI-REML).
 
-        The AI direction is always ``delta = AI^{-1} score``.  A backtracking
-        line search starts from ``eta_max`` and multiplies it by
-        ``eta_shrink`` after each rejected candidate.  ``eta_max`` is also
-        the value restored after every accepted or fallback step, so it acts
-        as the maximum step length.  If the line search cannot find a finite
-        candidate that sufficiently increases the log-likelihood, one small
-        gradient-ascent step is taken instead.
+        The model saves ``y``, ``x`` and the optimisation history so you can
+        call methods such as :meth:`predict` without passing the data again.
+        Check :meth:`is_converged` before interpreting the estimates. If the
+        iteration limit is reached, the method returns the last estimates.
 
-        A candidate is accepted when
+        Each iteration solves ``AI @ delta = score`` by least squares. The
+        line search starts at ``eta_max`` and multiplies the step length by
+        ``eta_shrink`` after each rejection. If no trial passes the test, the
+        optimiser takes a small step in the direction of the score.
+
+        A finite trial log-likelihood must satisfy the Armijo condition
 
         .. math::
 
             \ell_{\mathrm{new}}
             \geq \ell
             + c \, \eta \, \symbf{s}^\top\boldsymbol{\delta}
-            - \epsilon \max(1, |\ell|),
+            - \epsilon \max(1, |\ell|).
 
-        where ``c = armijo_c`` and ``epsilon = armijo_slack``.  The last term is
-        a small numerical slack; set ``armijo_slack=0`` for strict Armijo.
-
-        Any score history kept by the selected :class:`Marginal` instance
-        for ``trace_approx="auto"`` is reset before the first iteration.
+        Here :math:`\symbf{s}` is the score, ``c = armijo_c`` and
+        ``epsilon = armijo_slack``. Set ``armijo_slack=0`` for a strict test.
+        With ``trace_approx="auto"``, the marginal method clears its score
+        history before each fit.
 
         Args:
             y (torch.Tensor): Response vector of shape ``(n,)``.
             x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
-            init_values (torch.Tensor, optional): Initial covariance
-                parameters.  When omitted, the model's default parameters are
-                used.
+            init_values (torch.Tensor, optional): Starting values in the order
+                of ``self.V.free_param_names``, before parameter transforms.
+                Defaults to the initial values of the model matrices.
             max_iter (int, optional): Maximum number of AI iterations.
                 Default: ``200``.
             lb (float, optional): Lower bound for parameters.
@@ -1542,11 +1506,10 @@ class MixedModelREML:
                 Default: ``torch.inf``.
             verbose (int, optional): If positive, print one line per iteration.
                 Default: ``0``.
-            check_update (bool, optional): Whether the maximum absolute
-                parameter update participates in convergence.  Default:
-                ``True``.
-            check_loglik (bool, optional): Whether the log-likelihood change
-                participates in convergence.  Default: ``True``.
+            check_update (bool, optional): Check the largest absolute change in
+                any parameter against ``tol_update``. Defaults to ``True``.
+            check_loglik (bool, optional): Check the absolute change in
+                log-likelihood against ``tol_loglik``. Defaults to ``True``.
             tol_update (float, optional): Convergence tolerance for the
                 maximum absolute parameter update.  Default: ``1e-4``.
             tol_loglik (float, optional): Convergence tolerance for the
@@ -1557,12 +1520,12 @@ class MixedModelREML:
                 Default: ``1e-4``.
             eta_shrink (float, optional): Multiplier applied after each
                 rejected candidate.  Default: ``0.5``.
-            eta_max (float, optional): Initial and restored step length.
+            eta_max (float, optional): Starting step length for each iteration.
                 Default: ``1.0``.
             eta_min (float, optional): Smallest step length tried.
                 Default: ``1e-10``.
-            fallback_eta (float, optional): Step length for the normalized
-                gradient fallback.  Default: ``1e-3``.
+            fallback_eta (float, optional): Step length for the fallback direction,
+                which scales the score to a norm of at most one.  Default: ``1e-3``.
             armijo_slack (float, optional): Relative numerical slack in the
                 Armijo test.  Default: ``1e-7``.
 
@@ -1577,8 +1540,7 @@ class MixedModelREML:
             ``"free_params"``, ``"loglik"``, ``"score"``, ``"ai"``,
             ``"delta"``, ``"update"``, ``"eta"``, ``"accepted"`` and
             ``"method"``.  ``"accepted"`` is ``True`` only for a
-            line-search-accepted Newton step; gradient fallback steps are
-            recorded with ``False``.  ``"method"`` records, for each
+            step that passes the line search. A gradient step records ``False``.  ``"method"`` records, for each
             iteration, the method that produced the AI step, either
             ``"cform"`` or ``"marginal"``.
             The response ``y`` and design ``x`` are stored on the instance and
