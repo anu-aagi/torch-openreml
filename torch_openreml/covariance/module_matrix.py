@@ -20,34 +20,26 @@ from torch_openreml.covariance.transform import TransformIdentity
 
 class ModuleMatrix(Matrix):
     r"""
-    A covariance matrix parameterised by a PyTorch module.
+    Use a PyTorch module to compute a covariance matrix.
 
-    The wrapped module's parameters (flattened in ``named_parameters()`` order,
-    row-major within each parameter) become this matrix's parameters. The
-    module's current parameter values are taken as the parameter defaults, so
-    :meth:`~torch_openreml.covariance.matrix.Matrix.build_params` with no free
-    parameters — and therefore ``optimize()`` without ``init_values`` — starts
-    from the module's current weights.
+    The module's weights become matrix parameters in ``named_parameters()``
+    order. Each weight tensor is flattened in row-major order. The initial
+    values come from the module at construction time, so fitting starts
+    from those weights unless you override the defaults in ``param_specs``
+    or supply ``init_values``.
 
-    Calls to the matrix invoke the module through
-    :func:`torch.func.functional_call`, substituting tensor views of the flat
-    parameter vector for the module parameters. This keeps the computation
-    functional, so :func:`torch.func.jacfwd` can differentiate the matrix with
-    respect to the parameters in :meth:`grad`.
+    The matrix uses :func:`torch.func.functional_call` to evaluate the
+    module with the supplied weights. For automatic differentiation,
+    keep ``forward`` compatible with :func:`torch.func.jacfwd`. Avoid
+    ``.item()``, ``detach()``, Python branches based on tensor values and
+    in-place changes to module state.
 
-    The module's forward must therefore be functionally pure for automatic
-    differentiation: avoid ``.item()``, data-dependent Python branching,
-    ``detach()``, and in-place mutation of module state, and prefer
-    ``torch.nn.functional`` operations (standard ``Linear``, ``ReLU``, and
-    similar modules are fine).
-
-    Dtype and device follow the usual matrix rules: ``free_params`` when
-    supplied, otherwise the module parameter defaults (or PyTorch defaults
-    when the module has no parameters). Registered buffers and tensor leaves
-    in the forward inputs/keywords are cast to follow, and the returned matrix
-    is cast to that dtype and device. Tensors created inside the forward with
-    an explicit dtype/device, or unregistered tensor attributes, are not
-    adapted.
+    The supplied parameters determine the dtype and device. Without them,
+    the matrix uses the module's parameter defaults or, for a module with
+    no parameters, the PyTorch defaults. The matrix converts registered
+    buffers, tensor inputs and the output as needed. Unregistered tensor
+    attributes and tensors created inside ``forward`` with a specified
+    dtype or device keep their own settings.
     """
 
     @staticmethod
@@ -203,7 +195,8 @@ class ModuleMatrix(Matrix):
             matrix. Its shape becomes the matrix's :attr:`shape`.
 
         Raises:
-            TypeError: If the module's forward returns a non-tensor value.
+            TypeError: If ``forward`` returns a value other than a tensor.
+            ValueError: If the output tensor is not two-dimensional.
         """
         params = self.build_params(free_params, include_fixed=True, trans=True)
         device, dtype = params.device, params.dtype
