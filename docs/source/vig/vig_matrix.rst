@@ -3,20 +3,21 @@
 The Matrix Interface
 ====================
 
-In ``torch-openreml``, a covariance matrix is an object rather than a
-plain tensor. The object knows its shape, which parameters are free or
-fixed, how to build the matrix from those parameters, and how to differentiate
-and invert it.
+A matrix object describes how to build a tensor from model parameters.
+For example, a model with three independent groups and a common variance
+needs a square matrix with that variance on the diagonal and zeros
+elsewhere. As the optimiser tries different variances, the diagonal
+changes and the zeros stay fixed.
 
-This page introduces that interface. It is not a tutorial on a specific
-covariance structure.
+This guide shows how to inspect the parameters, set starting values,
+fix selected parameters and calculate derivatives.
 
 A matrix is a function of parameters
 ------------------------------------
 
-:class:`~torch_openreml.covariance.ScalarMatrix` represents
-:math:`\sigma^2 \boldsymbol{I}`. It has one free parameter,
-``sigma^2``:
+Use :class:`~torch_openreml.covariance.ScalarMatrix` for this example.
+The matrix is :math:`\sigma^2 \boldsymbol{I}` and its single free
+parameter is named ``sigma^2``.
 
 .. jupyter-execute::
 
@@ -35,16 +36,15 @@ A matrix is a function of parameters
     print("number of parameters:", mat.num_params)
     print("number of free parameters:", mat.num_free_params)
 
-A parameter specification records whether the parameter is fixed, its
-default value on the *unconstrained* scale, and the transform that maps
-it to the constrained scale:
+Each parameter has three settings. ``fixed`` determines whether the
+optimiser can change it, ``default`` gives its starting value and
+``trans`` converts that value to the scale used in the matrix.
 
 .. jupyter-execute::
 
     mat.param_specs["sigma^2"]
 
-Calling the object builds the matrix. With no argument, the default
-parameter values are used:
+Call ``mat()`` to build the matrix using its default values.
 
 .. jupyter-execute::
 
@@ -59,8 +59,8 @@ identity. Passing ``0.5`` gives :math:`e^{2(0.5)} = e` on the diagonal:
     theta = torch.tensor([0.5])
     mat(theta)
 
-The distinction between the unconstrained value passed in and the value
-used to build the matrix is important:
+The optimiser works with the log standard deviation. The matrix uses
+the variance. Compare the two values with ``build_params``.
 
 .. jupyter-execute::
 
@@ -68,9 +68,9 @@ used to build the matrix is important:
     print("untransformed:", mat.build_params(theta, trans=False))
     print("named:", mat.build_params(theta, out_format="dict"))
 
-``build_params`` is the bridge between the optimizer and the matrix.
-It accepts a flat tensor or a dictionary keyed by parameter name, so the
-same call path can be used for named parameters:
+You can supply parameters by name using a dictionary. This is useful
+when a matrix has several parameters and you want to make clear which
+value belongs to each one.
 
 .. jupyter-execute::
 
@@ -84,9 +84,9 @@ same call path can be used for named parameters:
 
     print("named gradient shape:", named_grad.shape)
 
-The dictionary must contain exactly the free parameter names. Its values
-are concatenated in ``free_param_names`` order, so a named input is
-equivalent to a flat tensor with the same values.
+Include every free parameter exactly once. The matrix reads the
+values in ``free_param_names`` order, regardless of the order of the
+dictionary keys.
 
 Fixed parameters
 ----------------
@@ -104,17 +104,16 @@ Here the variance is fixed at its default value:
     print("without fixed:", fixed.build_params(include_fixed=False))
     print("gradient:", fixed.grad())
 
-The gradient is ``(None, [])`` because there is nothing to optimize.
-The fixed value is still available through ``build_params`` and is used
-when the matrix is evaluated.
+The variance still appears in ``build_params()``, but the optimiser
+can no longer change it. With no free parameters left, ``grad()``
+returns ``(None, [])``.
 
 Changing several specifications
 -------------------------------
 
-``set_param_specs`` can update more than one parameter at once. A key of
-``"/"`` addresses the whole matrix, and a list or tuple supplies one
-value per resolved specification. Here the first and third variances are
-fixed, while the middle one stays free:
+Use ``set_param_specs`` to change several settings in one call.
+Here ``"/"`` selects all three variances. The list ``[True, False, True]``
+fixes the first and third variances and leaves the middle one free.
 
 .. jupyter-execute::
 
@@ -137,13 +136,11 @@ fixed, while the middle one stays free:
         diag.build_params(torch.tensor([0.5]), out_format="dict"),
     )
 
-The two calls show the two addressing modes: ``"/"`` selects every
-parameter, while ``"sigma^2_1"`` selects one exact specification. The
-second call replaces only the transform of the middle parameter, so it
-uses :math:`e^{\theta}` rather than :math:`e^{2\theta}`. The last fixed
-parameter keeps its raw default of ``0.5`` and is transformed with the
-original :math:`e^{2\theta}`, giving a variance of :math:`e`. Both fixed
-parameters are still included in the result.
+The second call changes only the transform for ``sigma^2_1``. The
+middle variance now uses :math:`e^\theta`. The last variance keeps
+its original transform :math:`e^{2\theta}` and its fixed input of
+``0.5``, so its value is :math:`e`. Both fixed variances appear in
+the output.
 
 Gradients
 ---------
@@ -159,10 +156,11 @@ parameters, together with the parameter names:
     print("names:", names)
     print("diagonal of the first Jacobian:", torch.diagonal(grad[0]))
 
-The leading dimension is the parameter index, so the result has shape
-``(num_free_params, rows, columns)``. For ``ScalarMatrix`` the Jacobian
-of the variance with respect to the raw parameter is
-:math:`2e^{2\theta}`, applied to the identity.
+For each free parameter, ``grad`` returns a matrix of derivatives with
+the same shape as the original matrix. Stacking these matrices gives
+a Jacobian of shape ``(num_free_params, rows, columns)``. For
+``ScalarMatrix`` there is just one derivative matrix. It has
+:math:`2e^{2\theta}` on the diagonal and zeros elsewhere.
 
 The default mode tries a closed-form gradient and falls back to automatic
 differentiation. The two should agree:
@@ -194,25 +192,24 @@ Some matrices also provide a closed-form inverse:
         torch.allclose(inverse, torch.linalg.inv(mat(theta))),
     )
 
-``manual_inverse`` is optional. The base class raises
-``NotImplementedError`` when a closed form is unavailable; in that case
-use ``torch.linalg.inv(mat(theta))``.
+If the matrix has no closed-form inverse, ``manual_inverse`` raises
+``NotImplementedError``. You can still invert a nonsingular matrix
+numerically with ``torch.linalg.inv(mat(theta))``.
 
-On operators, a direct matrix operand whose ``manual_inverse`` raises any
-exception falls back to a dense inversion only when the operator's
-``allow_operand_inverse_fallback`` instance attribute is ``True``. The base
-``Operator`` leaves it ``False``; ``BlockDiagonal``, ``KroneckerProduct``,
-``Product``, and ``Transpose`` enable it. If fallback is disabled or the dense
-inversion fails, the helper reports ``NotImplementedError``.
+An operator can also invert its inputs separately. If an input's
+``manual_inverse`` raises an exception, the operator tries a dense
+inverse only when ``allow_operand_inverse_fallback=True``.
+``BlockDiagonal``, ``KroneckerProduct``, ``Product`` and ``Transpose``
+enable this option. The base ``Operator`` disables it.
 
-Cholesky factors follow the same rule. ``manual_cholesky`` returns a
-lower-triangular factor, and operators compose their operands' factors instead
-of factorising the full matrix densely. A direct matrix operand whose
-``manual_cholesky`` raises any exception falls back to a dense factorisation
-only when the operator's ``allow_operand_cholesky_fallback`` instance attribute
-is ``True``. The base ``Operator`` leaves it ``False``; ``BlockDiagonal``,
-``KroneckerProduct``, and ``Transpose`` enable it. If fallback is disabled or the
-dense factorisation fails, the helper reports ``NotImplementedError``.
+Similarly, ``manual_cholesky`` returns a lower-triangular factor.
+``BlockDiagonal``, ``KroneckerProduct`` and ``Transpose`` can combine the
+factors of their inputs. They enable ``allow_operand_cholesky_fallback``
+so that if an input's method raises an exception, they can factor that
+input numerically. The base ``Operator`` disables this option.
+
+For either operation, the helper raises ``NotImplementedError`` if the
+input's method fails and the numerical fallback is disabled or also fails.
 
 A structured example
 --------------------
@@ -231,9 +228,10 @@ A structured example
     print("default matrix:")
     print(ar())
 
-The default ``rho`` is zero, so the default matrix is the identity.
-Passing two free parameters changes both the variance and the
-correlation:
+The default correlation is zero and the default variance is one.
+In the next example, the first parameter stays at zero, so the
+variance stays at one. Changing the second parameter changes the
+correlation between neighbouring observations.
 
 .. jupyter-execute::
 
@@ -254,9 +252,10 @@ The same interface works for the gradient:
 Fixed matrices and design matrices
 ----------------------------------
 
-Not every matrix has parameters.
-:class:`~torch_openreml.covariance.DummyMatrix` is a fixed dummy design
-matrix built from labels:
+:class:`~torch_openreml.covariance.DummyMatrix` builds a design matrix
+from group labels. Here the four observations belong to three groups.
+The matrix has four rows and three columns. The first and third rows
+are identical because both observations belong to group ``"a"``.
 
 .. jupyter-execute::
 
@@ -269,9 +268,9 @@ matrix built from labels:
     print("free parameters:", design.free_param_names)
     print(design())
 
-It has no free parameters, so its gradient is empty. ``transform`` maps
-new labels onto the same columns; labels not seen at construction become
-all-zero rows:
+The labels determine the entire matrix, so it has no free parameters.
+Use ``transform`` to encode new observations in the original column order.
+An unseen group gets a row of zeros.
 
 .. jupyter-execute::
 
@@ -358,8 +357,8 @@ Method summary
    * - ``manual_inverse``
      - Closed-form inverse when the class provides one.
 
-The key idea is that the covariance object, not the optimizer, owns the
-parameterisation. Once a class implements the interface, it can be used
-anywhere the model expects a covariance matrix.
+Each matrix defines how its parameters determine its entries. Once
+you implement that interface, the same fitting code can use your
+custom covariance structure.
 
 For a first model, continue with :ref:`vig_random_intercept`.

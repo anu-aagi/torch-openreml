@@ -1,15 +1,19 @@
 Post-hoc estimation
 ===================
 
-Post-hoc estimation for linear mixed models fitted by REML, operating on
-tensors: best linear unbiased estimation (BLUE) of the fixed effects,
-best linear unbiased prediction (BLUP) of the random effects, their
-sampling covariance and variance matrices, and marginal and conditional
-fitted values and residuals.
+Use these functions when you have the response, design matrices and
+covariance matrices as PyTorch tensors. If you fitted a model with
+:class:`~torch_openreml.MixedModelREML`, you can also call the corresponding
+methods on the fitted model.
 
-Routines that factorise ``V`` add a fixed numerical ridge ``1e-6 * I`` before
-the factorisation. Pass an already-regularised ``V`` if a different ridge is
-required.
+* ``blue`` estimates the fixed effects and ``blup`` predicts the random effects.
+* ``marginal_predict`` uses only the fixed effects. ``predict`` includes the
+  random effects as well.
+* The residuals are the observed responses minus the corresponding predictions.
+
+For numerical stability, the functions add ``1e-6`` to each diagonal entry
+of ``V`` before factorisation. This adjustment also applies if you have
+already regularised ``V``.
 
 .. autosummary::
    :toctree: ../generated

@@ -3,10 +3,13 @@
 Random Effects with a Known Covariance
 ======================================
 
-In some applications, the covariance structure among random-effect levels
-is known up to a scale factor. For example, a kinship, pedigree,
-phylogenetic, or spatial relationship matrix may be available before
-fitting the model. In this case, the random effects are modelled as
+Suppose you know how strongly the effects of nearby sites are
+correlated, but you do not know how much the effects vary. You can
+supply the correlation matrix and estimate a single variance that
+scales it. The same approach works with kinship, pedigree or
+phylogenetic relationship matrices.
+
+We use the linear mixed model
 
 .. math::
 
@@ -17,16 +20,16 @@ fitting the model. In this case, the random effects are modelled as
     \qquad
     \boldsymbol{e} \sim N(\boldsymbol{0}, \sigma_e^2 \boldsymbol{I}),
 
-where :math:`\boldsymbol{A}` is a fixed, known covariance structure and
-only the scale parameter :math:`\sigma^2` is estimated. Thus, the
-random-effect covariance matrix is
+where :math:`\boldsymbol{A}` gives the known relationships.
+The model estimates the scale :math:`\sigma^2`, giving the
+random-effect covariance
 
 .. math::
 
     \boldsymbol{G} = \sigma^2 \boldsymbol{A}.
 
-In ``torch-openreml``, this structure can be specified using
-:class:`~torch_openreml.covariance.Product`:
+Use :class:`~torch_openreml.covariance.Product` to multiply the known
+matrix by the estimated scale.
 
 .. code-block:: python
 
@@ -40,17 +43,14 @@ Here, ``ScalarMatrix(n_levels)`` represents
 known matrix :math:`\boldsymbol{A}` through ordinary matrix
 multiplication to obtain :math:`\sigma^2 \boldsymbol{A}`.
 
-This page provides a quick reference. For the special case of
-independent random intercepts, see :ref:`vig_random_intercept`.
+For independent random intercepts, see :ref:`vig_random_intercept`.
 
 Define the known matrix
 -----------------------
 
-Consider six sites as the random-effect levels, with the known
-correlation between sites :math:`i` and :math:`j` given by
-:math:`A_{ij} = 0.3^{|i-j|}`. In practice, ``A`` could instead
-represent a kinship, pedigree, phylogenetic, or spatial correlation
-matrix.
+In this example we have six sites. The correlation between sites
+:math:`i` and :math:`j` is :math:`A_{ij} = 0.3^{|i-j|}`. Adjacent sites
+have correlation 0.3, and sites two steps apart have correlation 0.09.
 
 .. jupyter-execute::
 
@@ -70,9 +70,9 @@ matrix.
 
     A
 
-The known matrix ``A`` must be symmetric positive semidefinite, with
-dimensions matching the number of columns in the random-effects design
-matrix ``Z``.
+The matrix ``A`` must be symmetric and positive semidefinite. It has
+one row and column per site. List the sites in the same order as the
+columns of the random-effect design matrix ``Z``.
 
 Simulate the data
 -----------------
@@ -116,7 +116,7 @@ as :math:`\boldsymbol{u} = 10 \boldsymbol{L}\boldsymbol{z}`, where
     )
     data.head()
 
-A per-column summary:
+The following table summarises each variable.
 
 .. jupyter-execute::
     :hide-code:
@@ -187,20 +187,19 @@ the sites. Specify the known covariance structure in ``G`` using
 
     reml.build_params(out_format="dict")
 
-Here, ``ScalarMatrix`` takes the site labels directly and creates a
-diagonal scale matrix with one row and column per distinct site.
+With 20 days at each of six sites, ``Z`` has 120 rows and six
+columns. ``ScalarMatrix`` counts the distinct site labels and builds
+a six-by-six diagonal matrix.
 
-The fitted variance parameters are named ``G/scale/sigma^2`` and
-``R/sigma^2``. The former estimates the scale parameter
-:math:`\sigma^2` in :math:`\boldsymbol{G} = \sigma^2 \boldsymbol{A}`,
-while the latter estimates the residual variance.
+``G/scale/sigma^2`` estimates the site variance :math:`\sigma^2` in
+:math:`\boldsymbol{G} = \sigma^2 \boldsymbol{A}`. ``R/sigma^2`` estimates
+the residual variance.
 
 
 What the fitted covariance looks like
 -------------------------------------
 
-The fitted random-effect covariance matrix can be inspected directly
-using ``tree()``:
+Use ``tree()`` to inspect the estimated covariance between sites.
 
 .. jupyter-execute::
 
@@ -223,6 +222,6 @@ After fitting
     print("first five site BLUPs:")
     print(reml.blup_per_term()["site"][:5])
 
-``blup_per_term()`` returns one BLUP per level of the site term, in the
+``blup_per_term()`` gives one predicted effect for each site, in the
 same order as the columns of ``Z``.
 

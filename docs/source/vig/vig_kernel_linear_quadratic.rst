@@ -3,11 +3,10 @@
 Linear and Quadratic Kernel Models
 ==================================
 
-A kernel model treats the genetic values as a random effect whose
-covariance is a kernel matrix. The simplest kernel is the linear
-kernel, which is equivalent to an additive marker-effect model. A
-quadratic kernel adds pairwise marker products, so it can capture
-non-additive interaction effects.
+A genomic kernel describes how closely genotypes are related based
+on their marker scores. We use it to model the covariance of their
+genetic values. A linear kernel captures additive marker effects.
+A quadratic kernel also captures interactions between markers.
 
 Both models can be written as
 
@@ -25,9 +24,12 @@ where :math:`\boldsymbol{g}` is a vector of genetic values and
     \qquad
     \boldsymbol{R} = \sigma_e^2 \boldsymbol{I}.
 
-The linear kernel is the standard VanRaden genomic relationship
-matrix. Starting from the raw marker matrix :math:`\boldsymbol{M}`,
-convert the allele scores to dosages and centre them:
+We use the VanRaden genomic relationship matrix for the linear kernel.
+Each row of :math:`\boldsymbol{M}` represents one genotype and each
+column represents one marker. Add one to convert the raw scores to
+dosages, then subtract the mean dosage of each marker. In the kernel
+calculation, :math:`\boldsymbol{Z}` denotes these centred dosages.
+Later, ``Z_obs`` will link the observations to their genotypes.
 
 .. math::
 
@@ -56,11 +58,10 @@ The quadratic kernel is the elementwise square
 
     \boldsymbol{K}_2 = \boldsymbol{K}_1 \odot \boldsymbol{K}_1.
 
-The quadratic kernel includes the squared marker terms and all
-pairwise products between markers. It is a single variance component:
-the model does not estimate one parameter per marker pair. No
-normalization of :math:`\boldsymbol{K}_2` is needed; the variance
-component absorbs its scale.
+Squaring the entries of the linear kernel includes both squared
+marker terms and products of marker pairs. One variance component
+scales the entire quadratic kernel, so we can use
+:math:`\boldsymbol{K}_2` directly without normalising it.
 
 Simulate the data
 -----------------
@@ -105,8 +106,8 @@ centring are done below.
    ``load_wheat_marker_100`` records the attribution and the list of
    modifications.
 
-The raw marker scores are converted to dosages, centred, and divided
-by the standard VanRaden denominator.
+Convert the marker scores to dosages and centre each marker column.
+Then divide the matrix of cross-products by the VanRaden denominator.
 
 .. jupyter-execute::
 
@@ -170,9 +171,10 @@ residual, all on the VanRaden kernel scales.
     sim = pd.DataFrame({"genotype": obs_genotype, "y": y.numpy()})
     sim.head()
 
-The random-effects design has one indicator column per genotype. Each
-row of ``Z_obs`` selects the genetic value of the genotype observed on
-that record.
+The design matrix ``Z_obs`` has 300 rows, one per observation,
+and 100 columns, one per genotype. The three observations of each
+genotype share the same genetic effect. The order of the columns must
+match the order of the genotypes in both kernels.
 
 .. jupyter-execute::
 
@@ -185,9 +187,9 @@ that record.
 Fit the linear kernel only
 --------------------------
 
-The linear model has one genetic variance component. ``ScalarMatrix``
-takes the genotype labels directly, so its dimension matches the
-number of genotype columns in ``Z_obs``.
+First fit a model with one genetic variance component. Passing
+``obs_genotype`` to ``ScalarMatrix`` counts the 100 distinct genotypes,
+so the scale matrix has the same dimensions as the linear kernel.
 
 .. jupyter-execute::
 
@@ -208,8 +210,9 @@ it absorbs the interaction variance into the additive component.
 Fit the linear and quadratic kernels
 ------------------------------------
 
-The joint model has two genetic variance components. Use ``Sum`` to add
-two ``(Z, G)`` blocks, each with its own scale.
+Now give each kernel its own variance component. ``Product`` scales
+each kernel and ``Sum`` adds the two scaled matrices to form ``G_joint``.
+Both kernels use the same design matrix, ``Z_obs``.
 
 .. jupyter-execute::
 
@@ -246,10 +249,8 @@ Compare the fits
     print("joint loglik:", ll_joint)
     print("gain:", ll_joint - ll_linear)
 
-The joint model improves the log-likelihood by about 2.68 in this
-simulated sample. Because the two kernels are correlated and the
-quadratic component is weakly identified, one data set is not enough
-to estimate the interaction variance precisely. The important
-distinction is that the linear-only model has no parameter for the
-quadratic kernel.
+Adding the quadratic kernel increases the restricted log-likelihood
+by about 2.68 in this sample. The two kernels are correlated, so
+different combinations of the two variance estimates can give similar
+fits. This makes the interaction variance difficult to estimate precisely.
 

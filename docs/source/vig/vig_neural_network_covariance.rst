@@ -3,9 +3,14 @@
 Neural-Network Variance Functions
 =================================
 
-In clustered data, the between-cluster variance may vary systematically with cluster-level covariates. For example, clusters with different covariate profiles may exhibit different levels of variability. The standard random-intercept model assumes a common variance :math:`\sigma_G^2` across all clusters, which cannot capture this heterogeneity. This vignette shows how to model cluster-specific variances using a small neural network within the covariance system of ``torch_openreml``.
+A standard random-intercept model gives every cluster the same
+random-effect variance, :math:`\sigma_G^2`. What if that variance
+depends on characteristics of the cluster? In this example, a small
+neural network uses two cluster-level predictors to estimate a
+separate variance for each cluster.
 
-The construction follows the DeepMEGA design (Prevett, 2026); see :ref:`references <vig_neural_network_covariance_references>`.
+The example follows the DeepMEGA design (Prevett, 2026). See the
+:ref:`references <vig_neural_network_covariance_references>` for details.
 
 The model is a linear mixed model with a random-effect covariance matrix
 
@@ -13,7 +18,10 @@ The model is a linear mixed model with a random-effect covariance matrix
 
     \mathbf{G} = \operatorname{diag}(G_1, \ldots, G_K),
 
-where each :math:`G_i` is predicted by a neural network evaluated at the corresponding cluster's covariates. The fixed-effects component remains linear, so REML profiles :math:`\boldsymbol{\beta}` in the usual way. Only the covariance structure is learned by the network.
+where :math:`G_i` is the variance the network predicts for cluster
+:math:`i`. The network determines the covariance of the random effects.
+The mean remains a linear function of the fixed-effect coefficients,
+so REML can profile out :math:`\boldsymbol{\beta}` as usual.
 
 The simulation
 --------------
@@ -149,7 +157,11 @@ where :math:`\mathbf{Z} = \mathbf{I}_K \otimes \mathbf{1}_n` and
 The covariance as a ``ModuleMatrix``
 ------------------------------------
 
-The covariance system represents a covariance structure as an object that maps free parameters to a covariance matrix. ``ModuleMatrix`` wraps a PyTorch ``torch.nn.Module``: the module's parameters become the covariance free parameters, flattened in ``named_parameters`` order, and its ``forward`` method returns the covariance matrix.
+Wrap a ``torch.nn.Module`` in ``ModuleMatrix`` to use its output as a
+covariance matrix. The optimiser estimates the network's weights and
+biases as covariance parameters. They appear in ``named_parameters()``
+order. The module's ``forward`` method builds the matrix from these
+parameters and the cluster-level predictors.
 
 We use a one-hidden-layer network to predict each cluster's variance:
 
@@ -188,7 +200,11 @@ The exponential transformation ensures that all predicted variances are strictly
 Fitting the model
 -----------------
 
-We construct the random-effect design matrix using the Kronecker product :math:`\mathbf{Z} = \mathbf{I}_K \otimes \mathbf{1}_n` and pass the neural network as the ``G`` operand: ``ModuleMatrix(net, Cc)`` calls the module on the cluster covariates and treats its output as the covariance matrix. The fixed-effects component uses the five-column design matrix ``X``, with its coefficients profiled by ``MixedModelREML`` through REML.
+The design matrix :math:`\mathbf{Z} = \mathbf{I}_K \otimes \mathbf{1}_n`
+has one row per observation and one column per cluster. The three
+observations in a cluster share a random intercept. ``ModuleMatrix``
+passes the cluster predictors ``Cc`` to the network to build ``G``.
+The five columns of ``X`` describe the fixed effects.
 
 .. jupyter-execute::
 
@@ -198,7 +214,10 @@ We construct the random-effect design matrix using the Kronecker product :math:`
 
     names, theta = model.optimize(y, X, verbose=1)
 
-Non-zero initial weights are important here. If all network weights are initialised to exactly zero, the ReLU network becomes stationary because the hidden-layer gradients vanish. Consequently, optimisation cannot move away from the initial constant-variance model.
+Start with nonzero weights. If all weights and biases start at zero,
+the gradients through the hidden ReLU layer vanish. The model can
+adjust the overall variance but cannot learn how it varies across
+clusters from that starting point.
 
 .. jupyter-execute::
 
@@ -210,12 +229,17 @@ Non-zero initial weights are important here. If all network weights are initiali
     print(f"RMSE: {rmse:.4f}")
     print(f"sigma_R^2: {torch.exp(2 * theta[13]):.4f}  (true 0.5)")
 
-The fitted surface closely matches the true surface. The correlation between :math:`\hat{G}_i` and :math:`G_i` is approximately 0.996, with an RMSE of 0.12 on the variance scale, compared with a true surface range of 1.01 to 4.44. The residual variance is also accurately recovered at 0.508, against the true value of 0.5.
+In this fit, the correlation between the estimated variances
+:math:`\hat{G}_i` and the simulated variances :math:`G_i` is about 0.996.
+The root mean squared error (RMSE) is 0.12 over a simulated range of
+1.01 to 4.44. The fitted residual variance is 0.508, close to the
+value of 0.5 used in the simulation.
 
 How well is the surface recovered?
 ----------------------------------
 
-The correlation summarises agreement across the entire surface, but it is also useful to examine how well the fitted values capture its shape. We compare selected quantiles of the true and fitted variances.
+A high correlation can hide errors at the extremes. Compare quantiles
+of the simulated and fitted variances to see where the fit is weakest.
 
 .. jupyter-execute::
 
@@ -226,33 +250,35 @@ The correlation summarises agreement across the entire surface, but it is also u
               f"{torch.quantile(Gtrue, q).item():>10.4f} "
               f"{torch.quantile(Ghat, q).item():>10.4f}")
 
-The largest discrepancies occur in the tails. The network produces a smoother surface than the underlying quadratic function, slightly underestimating the largest variances and overestimating the smallest. This reflects the bias-variance trade-off of a relatively small network rather than an optimisation failure. A larger network could reduce this bias, but, as discussed in the next section, would also make the model harder to identify.
+The network slightly underestimates the largest variances and
+overestimates the smallest. A larger network might capture more
+of the curvature, but its extra parameters can make it harder to fit.
 
 A single start is not enough
 ----------------------------
 
-AI-REML is a deterministic, monotone optimiser, so it cannot escape a
-local optimum or cross a likelihood barrier. This model has several
-challenging features: the constant-variance model is itself a local
-optimum, while the ReLU network introduces flat directions and scaling
-symmetries. As a result, different initialisations can converge to
-substantially different variance surfaces.
+The starting weights can affect the fitted variances. Some settings
+give almost the same likelihood across a range of weights. Others
+can leave the model near a constant variance. Try several starting
+points to see how sensitive the estimates are.
 
-A ten-start experiment on the same data (seeds 0--9, ``max_iter=10``)
-illustrates this sensitivity. The raw correlation ranged from 0.954 to
-0.996, while the raw RMSE ranged from 0.11 to 0.66. The best-fitting
-surface in terms of RMSE came from seed 6 (correlation 0.995, RMSE
-0.109), but this was not the start with the highest REML. Instead, seed
-9 achieved the highest REML but had an RMSE of 0.659. Its estimated
-surface spiked to 6.62, well above the maximum true value of 4.44.
-A larger 20-start experiment showed a similar pattern: most
-initialisations recovered the underlying surface reasonably well, but
-a few converged to substantially worse stationary points.
+In ten fits to the same data (seeds 0 to 9, ``max_iter=10``), the
+correlation ranged from 0.954 to 0.996 and the RMSE from 0.11 to 0.66.
 
-In practice, we therefore recommend fitting the model from multiple
-random initialisations and retaining the fit with the highest REML.
-However, the recovered variance surface should also be inspected, since
-a higher likelihood does not necessarily imply a more accurate surface:
+* Seed 6 gave the lowest RMSE (0.109) and a correlation of 0.995.
+* Seed 9 gave the highest restricted log-likelihood, but its RMSE
+  was 0.659. Its largest predicted variance reached 6.62, compared
+  with a simulated maximum of 4.44.
+
+A second experiment with 20 starting points showed a similar pattern.
+Most fits recovered the simulated variances reasonably well, but a few
+gave much larger errors.
+
+For real data, compare the restricted log-likelihood across several
+starting points and check convergence. Inspect the predicted variances
+as well, especially the largest and smallest values. The following loop
+keeps the parameters from the fit with the highest restricted
+log-likelihood.
 
 .. code-block:: python
 
@@ -268,11 +294,23 @@ a higher likelihood does not necessarily imply a more accurate surface:
 Practical notes
 ---------------
 
-- **Identifiability.** The variance surface is informed primarily by the :math:`K` cluster means, rather than the :math:`N` individual observations. A flexible network therefore requires enough clusters to identify its parameters. In this example, :math:`K = 2000` provides ample information for the 13-parameter network. With substantially fewer clusters, the surface may be poorly identified and the fit may favour boundary solutions.
+- **Number of clusters.** The cluster means provide much of the
+  information about the variance function. Here we have 2,000 clusters
+  for a network with 13 parameters. With fewer clusters, different
+  parameter values may describe the data equally well.
 
-- **Link function.** The exponential function is a natural link for modelling variances. A squared link, :math:`\hat{G}_i = v_i^2`, is also possible, but introduces a boundary at zero and a sign symmetry. In practice, this makes the fit more prone to collapsing to the constant-variance model.
+- **Link function.** The exponential keeps each variance positive.
+  Squaring the output, :math:`\hat{G}_i = v_i^2`, also gives a
+  non-negative variance, but opposite signs give the same result
+  and the derivative vanishes at zero.
 
-- **Beyond scalar random intercepts.** The same construction extends to higher-dimensional random effects by returning a :math:`q \times q` covariance matrix from the module's ``forward`` method (a 2-D tensor; ``ModuleMatrix`` rejects other shapes). For example, :math:`\operatorname{diag}(\exp(v))` represents :math:`q` independent random effects, while a full covariance matrix can be constructed as :math:`LL^\top`, with :math:`L` parameterised by the network. Because the covariance system composes with other operators, a network can also serve as one operand in a sum or Kronecker product.
+- **Multiple random effects.** For :math:`q` random effects, return a
+  two-dimensional :math:`q \times q` tensor from ``forward``. Use
+  :math:`\operatorname{diag}(\exp(v))` for independent effects. For
+  correlated effects, let the network determine a factor :math:`L`
+  and return :math:`LL^\top`. You can also use the result in a sum
+  or a Kronecker product.
+
 .. _vig_neural_network_covariance_references:
 
 References

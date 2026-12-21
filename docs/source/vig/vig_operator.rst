@@ -3,24 +3,21 @@
 The Operator Interface
 ======================
 
-A single matrix class describes one covariance structure. An
-:class:`~torch_openreml.covariance.Operator` builds a matrix from other
-matrices. It is itself a
-:class:`~torch_openreml.covariance.Matrix`, so it has the same
-``shape``, parameters, ``build_params``, ``grad``, and inverse interface
-as any other matrix.
+An :class:`~torch_openreml.covariance.Operator` combines several
+matrices into one. For example, ``Sum`` adds the covariance contributions
+from different sources of variation. ``BlockDiagonal`` places independent
+groups of effects in separate blocks along the diagonal.
 
-This page assumes the interface introduced in :ref:`vig_matrix`. It is
-about the generic behaviour of an operator, not a catalogue of the
-concrete operators. ``Sum`` and ``BlockDiagonal`` appear below only as
-vehicles for that behaviour; the same interface applies to every
-operator.
+Every operator is also a :class:`~torch_openreml.covariance.Matrix`.
+You can inspect its shape, build its parameters, calculate derivatives
+and request an inverse using the methods introduced in :ref:`vig_matrix`.
 
-A first composite
------------------
+Add two covariance matrices
+---------------------------
 
-``Sum`` adds operands of the same shape. Its result is easy to read,
-which makes it a convenient first composite:
+Here ``Sum`` adds two matrices of the same shape. The genetic component
+has one shared variance. The environmental component has three separate
+variances, one for each diagonal entry.
 
 .. jupyter-execute::
 
@@ -45,24 +42,24 @@ which makes it a convenient first composite:
     print(op(theta))
     print("shape:", op.shape)
 
-The operator has one parameter namespace per operand. ``genetic``
-contributes ``genetic/sigma^2``; ``environment`` contributes
-``environment/sigma^2_0``, ``environment/sigma^2_1``, and
-``environment/sigma^2_2``. At the default values both matrices are
-identity, so the sum is ``2 * I``.
+The names show where each parameter comes from. The genetic variance
+is ``genetic/sigma^2``. The three environmental variances are
+``environment/sigma^2_0``, ``environment/sigma^2_1`` and
+``environment/sigma^2_2``. Both matrices default to the identity, so
+the sum has twos on the diagonal and zeros elsewhere.
 
-The operator's shape is resolved when it is built. Calling it before
-reading ``shape`` avoids an empty placeholder.
+Call ``op(theta)`` before inspecting ``op.shape``. The first call
+determines the dimensions of the result.
 
-``build_params`` behaves exactly as it does for a single matrix, except
-that the names are namespaced:
+Use ``out_format="dict"`` to see each value alongside its full name.
 
 .. jupyter-execute::
 
     op.build_params(theta, out_format="dict")
 
-The free parameters are concatenated in operand order. Inside ``Sum``,
-that order is the order in which the operands were written.
+The parameter vector follows the order of the inputs to ``Sum``.
+Here the genetic variance comes first, followed by the three
+environmental variances.
 
 Operands and names
 ------------------
@@ -76,8 +73,8 @@ or positionally. Positional operands receive the names ``op_0``,
     positional = Sum(ScalarMatrix(2), DiagonalMatrix(2))
     print(positional.param_names)
 
-Keyword names are the readable form, and a single dictionary is
-equivalent to keywords:
+Naming the inputs makes the parameter names easier to read. You can
+pass the names as keywords or use a dictionary.
 
 .. jupyter-execute::
 
@@ -105,7 +102,10 @@ Only ``signal/sigma^2`` is trainable. ``baseline`` is added unchanged.
 One dtype and device
 --------------------
 
-The composite resolves a single dtype and device for all operands. Explicitly supplied input parameters take precedence. Otherwise, the matrix operands' defaults are used. Fixed tensors are then cast to match the resolved dtype and device:
+All inputs must share one data type and device. If you supply a
+parameter tensor, its data type and device determine those of the
+result. Otherwise, the operator uses the matrix defaults. It converts
+fixed tensors to match.
 
 .. jupyter-execute::
 
@@ -145,9 +145,10 @@ matrices:
     for path, node, params in nested.walk(theta):
         print(f"{path:16} {type(node).__name__:22} {params}")
 
-The root receives all four parameters. Each child receives only its own
-slice, in operand order. ``tree`` evaluates every node and uses the same
-paths as keys:
+The outer ``Sum`` receives all four parameters. The inner
+``BlockDiagonal`` receives the first three, and ``extra`` receives the
+last one. Use ``tree`` to evaluate the matrices and look them up by
+the paths shown by ``walk``.
 
 .. jupyter-execute::
 
@@ -156,15 +157,14 @@ paths as keys:
     print("paths:", list(results))
     print(results["inner/op_0"])
 
-Only nested operators are descended into. A plain matrix is a leaf, even
-if it contains its own internal structure.
+The tree shows the inputs of each nested operator. It stops at
+individual matrices, even if they use other matrices internally.
 
 Gradients
 ---------
 
-``grad`` works on the composite as a whole. The parameter names and the
-first dimension of the Jacobian follow the same namespaced order as
-``free_param_names``:
+Call ``grad`` to see how the result changes with each free parameter.
+The derivative matrices follow the same order as ``free_param_names``.
 
 .. jupyter-execute::
 

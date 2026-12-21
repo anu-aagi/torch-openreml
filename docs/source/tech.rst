@@ -3,23 +3,35 @@
 Technical Documentation
 ========================================
 
+This page derives the equations used to fit a Gaussian linear mixed
+model. We first estimate the fixed effects and predict the random
+effects for a given covariance. We then compare maximum likelihood
+(ML) and restricted maximum likelihood (REML) and derive the score
+and average information matrix used in AI-REML.
+
+The derivation treats the design matrices as fixed. For a model whose
+design depends on a parameter, see :ref:`vig_nonlinear_design`.
+
 Gaussian Linear Mixed Model Formulation
 ---------------------------------------
 
-Consider the linear mixed model
+For each of the :math:`n` observations, the model adds the fixed effects,
+the random effects and a residual to give the observed response. We write
+the model in matrix form as
 
 .. math::
    :label: eq-main
 
    \mathbf{Y} = \mathbf{X}\boldsymbol{\beta} + \mathbf{Z}\mathbf{b} + \boldsymbol{\varepsilon},
 
-where:
+where row :math:`i` of each design matrix describes the observation in
+row :math:`i` of the response vector. The symbols have the following meanings.
 
-- :math:`\mathbf{Y} \in \mathbb{R}^{n \times 1}` is the response vector,
-- :math:`\mathbf{X} \in \mathbb{R}^{n \times p}` is the fixed-effects design matrix,
-- :math:`\boldsymbol{\beta} \in \mathbb{R}^{p \times 1}` is the vector of fixed-effect coefficients,
-- :math:`\mathbf{Z} \in \mathbb{R}^{n \times q}` is the random-effects design matrix,
-- :math:`\mathbf{b} \in \mathbb{R}^{q \times 1}` is the vector of random effects,
+- :math:`\mathbf{Y} \in \mathbb{R}^{n \times 1}` is the response vector.
+- :math:`\mathbf{X} \in \mathbb{R}^{n \times p}` is the fixed-effects design matrix.
+- :math:`\boldsymbol{\beta} \in \mathbb{R}^{p \times 1}` is the vector of fixed-effect coefficients.
+- :math:`\mathbf{Z} \in \mathbb{R}^{n \times q}` is the random-effects design matrix.
+- :math:`\mathbf{b} \in \mathbb{R}^{q \times 1}` is the vector of random effects.
 - :math:`\boldsymbol{\varepsilon} \in \mathbb{R}^{n \times 1}` is the vector of residual errors.
 
 We assume
@@ -30,9 +42,13 @@ We assume
    \boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{R}), \quad
    \mathbf{b} \perp \boldsymbol{\varepsilon},
 
-where :math:`\mathbf{G} \in \mathbb{R}^{q \times q}` and :math:`\mathbf{R} \in \mathbb{R}^{n \times n}` are covariance matrices.
+where :math:`\mathbf{G} \in \mathbb{R}^{q \times q}` describes the
+covariance of the random effects and
+:math:`\mathbf{R} \in \mathbb{R}^{n \times n}` describes the
+covariance of the residuals.
 
-Let :math:`\boldsymbol{\theta}` denote the collection of variance components that parameterise :math:`\mathbf{G}` and :math:`\mathbf{R}`, i.e.,
+Collect the parameters of both covariance matrices in the vector
+:math:`\boldsymbol{\theta}`. We write this dependence as
 
 .. math::
 
@@ -55,7 +71,10 @@ where
 BLUE
 ~~~~
 
-Given :math:`\boldsymbol{\theta}`, the Best Linear Unbiased Estimator (BLUE) of :math:`\boldsymbol{\beta}` is the linear unbiased estimator that minimises the variance among all such estimators. Under the linear mixed model with covariance matrix :math:`\mathbf{V}(\boldsymbol{\theta})`, the BLUE of :math:`\boldsymbol{\beta}` is given by
+Suppose the covariance parameters :math:`\boldsymbol{\theta}` are
+known. Among linear unbiased estimators of any fixed-effect contrast,
+the best linear unbiased estimator (BLUE) has the smallest variance.
+For the coefficient vector :math:`\boldsymbol{\beta}`, the estimator is
 
 .. math::
 
@@ -64,12 +83,17 @@ Given :math:`\boldsymbol{\theta}`, the Best Linear Unbiased Estimator (BLUE) of 
    \left(\mathbf{X}^\top \mathbf{V}(\boldsymbol{\theta})^{-1} \mathbf{X}\right)^{-1}
    \mathbf{X}^\top \mathbf{V}(\boldsymbol{\theta})^{-1} \mathbf{Y}.
 
-This estimator is the generalised least squares (GLS) estimator of :math:`\boldsymbol{\beta}`.
+This is the generalised least squares (GLS) estimator. The inverse
+covariance :math:`\mathbf{V}^{-1}` accounts for differences in variance
+and for correlations between observations.
 
 BLUP
 ~~~~
 
-Given :math:`\boldsymbol{\theta}`, we often wish to predict the random effects :math:`\mathbf{b}`. The Best Linear Unbiased Predictor (BLUP) of :math:`\mathbf{b}` is given by:
+To predict the random effects, subtract the estimated fixed-effect
+contribution from the response. Weight these marginal residuals by
+:math:`\mathbf{V}^{-1}` and use :math:`\mathbf{G}\mathbf{Z}^\top` to
+obtain the best linear unbiased predictor (BLUP) of :math:`\mathbf{b}`.
 
 .. math::
    :label: eq-blup
@@ -79,7 +103,10 @@ Given :math:`\boldsymbol{\theta}`, we often wish to predict the random effects :
 ML Estimation
 ~~~~~~~~~~~~~
 
-Maximum likelihood (ML) estimation jointly estimates the fixed effects :math:`\boldsymbol{\beta}` and variance components :math:`\boldsymbol{\theta}` by maximising the marginal likelihood of the observed data. After integrating out the random effects :math:`\mathbf{b}` from the joint model, the marginal distribution of :math:`\mathbf{Y}` is
+Maximum likelihood estimates :math:`\boldsymbol{\beta}` and
+:math:`\boldsymbol{\theta}` jointly. Integrating out the random
+effects :math:`\mathbf{b}` gives the marginal distribution of the
+observations.
 
 .. math::
 
@@ -99,7 +126,10 @@ where :math:`\mathbf{V}(\boldsymbol{\theta}) = \mathbf{Z}\mathbf{G}(\boldsymbol{
    (\mathbf{Y} - \mathbf{X}\boldsymbol{\beta})
    \right].
 
-For fixed :math:`\boldsymbol{\theta}`, the log-likelihood is quadratic in :math:`\boldsymbol{\beta}`, and the maximiser can be obtained in closed form by setting :math:`\partial \ell / \partial \boldsymbol{\beta} = \mathbf{0}`. This yields the generalised least squares (GLS) estimator
+For a given :math:`\boldsymbol{\theta}`, the log-likelihood is
+quadratic in :math:`\boldsymbol{\beta}`. Setting
+:math:`\partial \ell / \partial \boldsymbol{\beta} = \mathbf{0}`
+gives the GLS estimate
 
 .. math::
 
@@ -110,7 +140,9 @@ For fixed :math:`\boldsymbol{\theta}`, the log-likelihood is quadratic in :math:
    \right)^{-1}
    \mathbf{X}^\top \mathbf{V}(\boldsymbol{\theta})^{-1} \mathbf{Y}.
 
-Substituting this expression back into the log-likelihood eliminates :math:`\boldsymbol{\beta}` and produces the profile log-likelihood
+Substituting this estimate into the log-likelihood leaves only
+:math:`\boldsymbol{\theta}` to estimate. The resulting profile
+log-likelihood is
 
 .. math::
 
@@ -138,7 +170,9 @@ where
 
 is the residual projection matrix. The resulting optimisation problem depends only on :math:`\boldsymbol{\theta}`.
 
-Since :math:`\ell_p(\boldsymbol{\theta})` is nonlinear in :math:`\boldsymbol{\theta}` and does not admit a closed-form maximiser, numerical optimisation methods are required. These methods rely on the score vector and a curvature approximation. Differentiating the profile log-likelihood with respect to a variance component :math:`\theta_k` gives
+In general, we maximise :math:`\ell_p` numerically. The score tells us
+how the profile log-likelihood changes with each parameter. Its
+:math:`k`-th entry is the derivative with respect to :math:`\theta_k`.
 
 .. math::
 
@@ -156,7 +190,8 @@ Since :math:`\ell_p(\boldsymbol{\theta})` is nonlinear in :math:`\boldsymbol{\th
 
 where the identity :math:`\partial \log|\mathbf{V}|/\partial \theta_k = \operatorname{tr}(\mathbf{V}^{-1}\partial \mathbf{V}/\partial \theta_k)` has been used, together with :math:`\partial \mathbf{P}/\partial \theta_k = -\mathbf{P}(\partial \mathbf{V}/\partial \theta_k)\mathbf{P}`.
 
-A common curvature approximation is given by the Fisher information matrix, whose :math:`(k,j)` entry is
+The Fisher information matrix approximates the curvature of the
+negative log-likelihood. Its :math:`(k,j)` entry is
 
 .. math::
 
@@ -178,9 +213,15 @@ Starting from an initial value :math:`\boldsymbol{\theta}^{(0)}`, the Fisher sco
    \mathcal{I}\!\left(\boldsymbol{\theta}^{(t)}\right)^{-1}
    \mathbf{s}\!\left(\boldsymbol{\theta}^{(t)}\right),
 
-where :math:`\mathbf{s}(\boldsymbol{\theta})` denotes the score vector. In practice, variance components are typically reparameterised (e.g. on a logarithmic scale) to ensure positivity during optimisation. Iterations are continued until convergence, for example when :math:`\|\boldsymbol{\theta}^{(t+1)} - \boldsymbol{\theta}^{(t)}\| < \varepsilon` for a prescribed tolerance :math:`\varepsilon > 0`.
+where :math:`\mathbf{s}(\boldsymbol{\theta})` is the score vector.
+Working with log variances keeps the variances positive during fitting.
+One possible stopping rule is to stop when the change in the parameter
+vector falls below a chosen tolerance :math:`\varepsilon > 0`, so that
+:math:`\|\boldsymbol{\theta}^{(t+1)} - \boldsymbol{\theta}^{(t)}\| < \varepsilon`.
 
-Upon convergence, the ML estimate of :math:`\boldsymbol{\theta}` is :math:`\widehat{\boldsymbol{\theta}}_{ML}`, and the ML estimate of :math:`\boldsymbol{\beta}_{ML}` is recovered analytically as
+Once the algorithm converges, substitute the estimated covariance
+parameters :math:`\widehat{\boldsymbol{\theta}}_{ML}` into the GLS
+formula to obtain the ML estimates of the fixed effects.
 
 .. math::
 
@@ -203,7 +244,15 @@ Upon convergence, the ML estimate of :math:`\boldsymbol{\theta}` is :math:`\wide
 REML Estimation
 ---------------
 
-Restricted maximum likelihood (REML) constructs a likelihood based on linear combinations of :math:`\mathbf{Y}` that are free of :math:`\boldsymbol{\beta}`. Let :math:`\mathbf{A}` be an :math:`(n-p)\times n` matrix satisfying :math:`\mathbf{A}\mathbf{X}=\mathbf{0}` and :math:`\operatorname{rank}(\mathbf{A})=n-p`. Then
+REML estimates the covariance parameters using linear combinations
+of the observations that remove the fixed effects. For example, in
+a model with only a fixed intercept, subtracting one observation
+from another removes the common mean.
+
+More generally, choose an :math:`(n-p)\times n` matrix :math:`\mathbf{A}`
+with :math:`\mathbf{A}\mathbf{X}=\mathbf{0}` and
+:math:`\operatorname{rank}(\mathbf{A})=n-p`. The resulting contrasts
+have mean zero and follow the distribution
 
 .. math::
 
@@ -252,7 +301,9 @@ where
    \mathbf{X}^\top \mathbf{V}(\boldsymbol{\theta})^{-1}
    },
 
-and :math:`C` is a constant independent of :math:`\boldsymbol{\theta}`. Since additive constants do not affect maximisation with respect to :math:`\boldsymbol{\theta}`, the REML log-likelihood is taken to be the above expression up to an additive constant.
+and :math:`C` is independent of :math:`\boldsymbol{\theta}`. We can
+omit this constant when fitting the model because it does not change
+which parameter values maximise the restricted log-likelihood.
 
 Score Function
 ~~~~~~~~~~~~~~
@@ -356,7 +407,8 @@ we obtain
 
 **Compact Form**
 
-Combining the three components and noting that :math:`C` does not depend on :math:`\boldsymbol{\theta}`, the score function is
+Combining the three derivatives gives the score. The constant
+:math:`C` drops out because its derivative is zero.
 
 .. math::
 
@@ -556,7 +608,19 @@ Putting everything together yields the observed information:
 Expected Information
 ~~~~~~~~~~~~~~~~~~~~
 
-We now derive the expected Fisher information matrix by taking expectations of the negative second derivatives. Recall that under the model, :math:`\mathbb{E}[\mathbf{Y}] = \mathbf{X}\boldsymbol{\beta}`. However, a fundamental property of the projection matrix :math:`\mathbf{P}` is that :math:`\mathbf{P}\mathbf{X} = \mathbf{0}`, which implies :math:`\mathbf{P}\mathbf{Y} = \mathbf{P}(\mathbf{Y} - \mathbf{X}\boldsymbol{\beta})`. Consequently, when computing expectations of expressions involving :math:`\mathbf{P}`, we may without loss of generality treat :math:`\mathbf{Y}` as centered at zero. We therefore take :math:`\mathbb{E}[\mathbf{Y}] = \mathbf{0}` and :math:`\mathbb{E}[\mathbf{Y}\mathbf{Y}^\top] = \mathbf{V}` for the remainder of this derivation.
+The Fisher information is the expected value of the observed
+information. To calculate it, first note that the response has mean
+:math:`\mathbf{X}\boldsymbol{\beta}`. Since
+:math:`\mathbf{P}\mathbf{X}=\mathbf{0}`, subtracting this mean leaves
+the projected response unchanged.
+
+.. math::
+
+   \mathbf{P}\mathbf{Y} =
+   \mathbf{P}(\mathbf{Y}-\mathbf{X}\boldsymbol{\beta}).
+
+In the quadratic forms below we can therefore use the centred response,
+which has mean zero and covariance :math:`\mathbf{V}`.
 
 The observed information matrix is given by
 
@@ -573,13 +637,21 @@ We evaluate the expectation of each term in turn.
 
 **Expectation of** :math:`T_1`
 
-The quantity :math:`T_1` is a quadratic form in :math:`\mathbf{Y}`. For a zero-mean random vector with covariance :math:`\mathbf{V}`, the identity :math:`\mathbb{E}[\mathbf{Y}^\top \mathbf{A} \mathbf{Y}] = \operatorname{tr}(\mathbf{A} \mathbf{V})` holds for any conformable matrix :math:`\mathbf{A}`. Applying this with :math:`\mathbf{A} = \mathbf{P}\,\dot{\mathbf{V}}_k\,\mathbf{P}\,\dot{\mathbf{V}}_j\,\mathbf{P}` yields
+For a centred response with covariance :math:`\mathbf{V}`,
+the expected value of a quadratic form is
+:math:`\mathbb{E}[\mathbf{Y}^\top \mathbf{A}\mathbf{Y}] = \operatorname{tr}(\mathbf{A}\mathbf{V})`.
+For :math:`T_1`, take
+:math:`\mathbf{A}=\mathbf{P}\dot{\mathbf{V}}_k\mathbf{P}\dot{\mathbf{V}}_j\mathbf{P}`.
+This gives
 
 .. math::
 
    \mathbb{E}[T_1] = \operatorname{tr}\!\big( \mathbf{P}\,\dot{\mathbf{V}}_k\,\mathbf{P}\,\dot{\mathbf{V}}_j\,\mathbf{P} \, \mathbf{V} \big).
 
-A key identity satisfied by :math:`\mathbf{P}` is :math:`\mathbf{P}\mathbf{V}\mathbf{P} = \mathbf{P}`, which can be verified by direct substitution of the definition :math:`\mathbf{P} = \mathbf{V}^{-1} - \mathbf{V}^{-1}\mathbf{X}(\mathbf{X}^\top\mathbf{V}^{-1}\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{V}^{-1}`. Using the cyclic property of the trace,
+Substituting the definition of :math:`\mathbf{P}` gives
+:math:`\mathbf{P}\mathbf{V}\mathbf{P}=\mathbf{P}`. To bring these
+three factors together, move the first factor in the trace to the
+end using the cyclic property.
 
 .. math::
    :nowrap:
@@ -599,7 +671,8 @@ Thus
 
 **Expectation of** :math:`T_2`
 
-The term :math:`T_2` contains no random quantities; it is a deterministic function of the parameters. Hence
+:math:`T_2` depends only on the parameters and the fixed design.
+Taking its expectation leaves it unchanged.
 
 .. math::
 
@@ -607,7 +680,7 @@ The term :math:`T_2` contains no random quantities; it is a deterministic functi
 
 **Expectation of** :math:`T_3`
 
-Similarly, :math:`T_3` is non-random, giving
+The same reasoning applies to :math:`T_3`.
 
 .. math::
 
@@ -648,7 +721,9 @@ Assembling the four components,
    - \frac12 \operatorname{tr}\!\big( \mathbf{P}\,\ddot{\mathbf{V}}_{kj} \big).
    \end{align*}
 
-The two terms involving the second derivatives :math:`\ddot{\mathbf{V}}_{kj}` cancel identically. Moreover, the trace is symmetric in its matrix arguments, so
+The two terms involving :math:`\ddot{\mathbf{V}}_{kj}` cancel.
+By the cyclic property of the trace, the two remaining trace
+expressions are equal.
 
 .. math::
 
@@ -682,13 +757,16 @@ The expected information (Fisher information) is
 
    \mathcal{I}_{kj}(\boldsymbol{\theta}) = \frac12 \operatorname{tr}\!\big( \mathbf{P}\,\dot{\mathbf{V}}_k\,\mathbf{P}\,\dot{\mathbf{V}}_j \big).
 
-The observed information is denoted :math:`\mathcal{J}_{kj}(\boldsymbol{\theta})`, and the *average information* matrix is defined as
+Let :math:`\mathcal{J}_{kj}(\boldsymbol{\theta})` denote the observed
+information. The *average information* is the arithmetic mean of the
+observed and expected information.
 
 .. math::
 
    \mathcal{A}_{kj}(\boldsymbol{\theta}) = \frac12 \Big( \mathcal{I}_{kj}(\boldsymbol{\theta}) + \mathcal{J}_{kj}(\boldsymbol{\theta}) \Big).
 
-Substituting the expressions and simplifying, the trace terms cancel, yielding
+When we substitute the two expressions, the trace terms involving
+only first derivatives cancel. This leaves
 
 .. math::
    :nowrap:
@@ -702,7 +780,10 @@ Substituting the expressions and simplifying, the trace terms cancel, yielding
 Simplification for Linear Variance Component Models
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-In the common case where :math:`\mathbf{V}(\boldsymbol{\theta}) = \sum_{t=1}^p \theta_t \mathbf{M}_t` with known matrices :math:`\mathbf{M}_t`, the second derivatives vanish: :math:`\ddot{\mathbf{V}}_{kj} = \mathbf{0}` for all :math:`k,j`. The average information matrix then reduces to
+Suppose the covariance is a linear combination of known matrices,
+:math:`\mathbf{V}(\boldsymbol{\theta}) = \sum_{t=1}^p \theta_t \mathbf{M}_t`.
+Then every second derivative :math:`\ddot{\mathbf{V}}_{kj}` is zero,
+so the average information simplifies to
 
 .. math::
    :label: eq-AI

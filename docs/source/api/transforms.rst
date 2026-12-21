@@ -1,6 +1,11 @@
 Transforms
 ==========
 
+A transform converts a value used by the optimiser to the value a
+matrix needs. For example, ``TransformExpPow2`` converts a log standard
+deviation to a variance. Use ``TransformChain`` to apply several
+transforms in sequence.
+
 .. autosummary::
    :toctree: ../generated
 

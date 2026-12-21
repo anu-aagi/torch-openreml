@@ -3,13 +3,18 @@
 Nonlinear Design Matrices
 =========================
 
-A random-effect design matrix is typically fixed. For example, a subject intercept uses a column of ones, while a random slope uses the observed covariate. Some effects, however, depend on model parameters and therefore change during estimation.
+A subject's response may differ from the population average at the
+start of a study and gradually move towards it. How long does that
+initial difference persist?
 
-This page considers a model in which each subject's effect decays exponentially over time. The decay rate is estimated alongside the variance components, making the random-effect design matrix itself a function of an estimated parameter.
+We model the difference as an exponentially decaying random effect.
+The time constant :math:`\tau` determines how quickly the effect fades.
+A larger :math:`\tau` means slower decay. Because the model estimates
+:math:`\tau` along with the variances, the random-effect design matrix
+changes during fitting.
 
-For the matrix and operator machinery behind this example, see
-:ref:`vig_matrix` and :ref:`vig_operator`. For the model interface, see
-:ref:`vig_mixed_model_reml`.
+See :ref:`vig_matrix` and :ref:`vig_operator` for how to build matrices,
+and :ref:`vig_mixed_model_reml` for how to fit the model.
 
 The model
 ---------
@@ -46,15 +51,15 @@ The marginal covariance is still
     = \sigma_u^2 \boldsymbol{Z}(\tau)\boldsymbol{Z}(\tau)^\top
     + \sigma_e^2 \boldsymbol{I}.
 
-The fixed effects enter linearly; the covariance is nonlinear because
-:math:`\boldsymbol{Z}` depends on :math:`\tau`.
+The fixed effects enter the model linearly. The covariance depends
+nonlinearly on :math:`\tau` through the design matrix :math:`\boldsymbol{Z}`.
 
 Simulating the data
 -------------------
 
-The simulation has 40 subjects observed at 10 time points. The true decay
-rate is 2.5, the subject variance is 0.8, and the residual variance is
-0.3:
+We simulate 40 subjects measured at ten time points. We set the time
+constant to 2.5, the subject variance to 0.8 and the residual variance
+to 0.3.
 
 .. jupyter-execute::
     :hide-code:
@@ -182,9 +187,10 @@ at the end.
 Building the design
 -------------------
 
-``SimpleMatrix`` wraps a callable that returns a matrix. The callable
-receives the matrix's free parameters and can use any differentiable
-torch operations:
+The design has one column per subject. For each observation, only the
+column for that subject has a nonzero value. The function below computes
+that value from the observation time and the current estimate of the
+time constant. ``SimpleMatrix`` lets us use the function as a design.
 
 .. jupyter-execute::
 
@@ -205,13 +211,13 @@ torch operations:
     print("Z parameters:", Z.param_names)
     print("Z shape:", Z(torch.tensor([0.0])).shape)
 
-The single parameter is ``theta_0``. The design uses
-:math:`\tau = e^{\theta_0}`, so :math:`\tau` stays positive without a
-constraint on the optimizer. At ``theta_0 = 0`` the decay rate is one.
-The shape is resolved on the first call: 400 observations by 40 subjects.
+The optimiser works with ``theta_0``. The function computes
+:math:`\tau = e^{\theta_0}`, so the time constant stays positive.
+At ``theta_0 = 0``, the time constant is one. The first call builds a
+matrix with 400 rows and 40 columns.
 
-``SimpleMatrix`` uses automatic differentiation, so the optimizer can
-differentiate through ``torch.exp`` and the indexing operation.
+PyTorch differentiates through ``torch.exp`` and the indexing operation
+automatically.
 
 Fitting the model
 -----------------
@@ -234,8 +240,10 @@ The free parameters are the decay parameter and the two variances.
 Converting the estimates
 ------------------------
 
-``build_params`` returns the natural-scale parameters. The decay
-parameter needs one more transformation:
+``build_params`` converts the two variance parameters to variances.
+The exponential for :math:`\tau` is inside ``decay_design``, so
+``Z/theta_0`` still gives the log time constant. Apply ``exp()`` once
+to recover :math:`\tau`.
 
 .. jupyter-execute::
 
@@ -249,8 +257,9 @@ parameter needs one more transformation:
     print("subject variance:", sigma2_random_hat)
     print("residual variance:", sigma2_residual_hat)
 
-The fitted values are close to the simulation: about 2.42 for the decay
-rate, 0.70 for the subject variance, and 0.32 for the residual variance.
+The estimates are close to the values used in the simulation. The
+time constant is about 2.42, the subject variance is 0.70 and the
+residual variance is 0.32.
 
 The fixed effects are available in the usual way:
 
@@ -279,8 +288,8 @@ first column is that subject's loading, which decays from 1.
 Random-effect predictions
 -------------------------
 
-``blup_per_term`` returns the conditional random effects by term name.
-For a single term the name is ``"random"``:
+We named the subject term ``random`` when building the model.
+Use that name to retrieve one predicted initial effect per subject.
 
 .. jupyter-execute::
 

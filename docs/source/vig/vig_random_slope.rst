@@ -3,15 +3,15 @@
 Random-Slope Models
 ===================
 
-A random slope allows the effect of a covariate to vary across groups.
-Like a random intercept, it is represented by a ``(Z, G)`` pair. The
-design matrix ``Z`` determines how the covariate contributes to each
-group's random effects, while ``G`` specifies their covariance structure.
+A random slope lets the effect of a predictor vary between groups.
+In this sleep study, some subjects' responses change more quickly
+than others. The fixed slope describes the average daily change.
+Each random slope describes a subject's deviation from that average.
 
-For example, to give each subject their own intercept and slope for
-``day``, each subject has two random-effect columns in ``Z``: one for
-the intercept and one for the slope. For subject ``i``, these columns
-are
+To let both the baseline and the daily change vary, give each subject
+two columns in the design matrix ``Z``. The first represents the
+intercept and the second represents the slope. For subject :math:`i`,
+the rows for that subject and the corresponding covariance are
 
 .. math::
 
@@ -27,22 +27,24 @@ are
         \tau_{01} & \tau_{11}
     \end{bmatrix}.
 
-Here, ``n_i`` is the number of observations for subject ``i``.
-The first column represents the random intercept, and the second
-represents the random slope for ``day``. The off-diagonal elements
-of ``G`` allow the two random effects to be correlated.
+Here :math:`n_i` is the number of measurements for subject :math:`i`.
+In these two columns, the rows for other subjects contain zeros.
+The diagonal of :math:`\boldsymbol{G}_{\text{subject}}` gives the
+intercept and slope variances. The off-diagonal entries give their
+covariance.
 
-A random-slope-only model is obtained by removing the intercept column
-from each subject's design matrix and using a scalar ``G``.
+If all subjects share the same baseline, keep only the slope column
+for each subject and use a common slope variance.
 
-This page is a quick reference. See :ref:`vig_random_intercept` for
-the random-intercept version and :ref:`vig_mixed_model_reml` for the
-full API.
+For a model with varying baselines and a common slope, see
+:ref:`vig_random_intercept`. For more on estimation, see
+:ref:`vig_mixed_model_reml`.
 
 Simulate a sleep study
 ----------------------
 
-Each of 72 subjects is measured on eight days.
+We measure each of 72 subjects on eight days, giving 576 observations.
+Each row records one subject's response on one day.
 
 .. jupyter-execute::
     :hide-code:
@@ -103,7 +105,7 @@ Each of 72 subjects is measured on eight days.
     )
     data.head()
 
-A per-column summary:
+The following table summarises each variable.
 
 .. jupyter-execute::
     :hide-code:
@@ -179,15 +181,14 @@ A per-column summary:
 
    </details>
 
-``X`` contains only the fixed effects: an intercept and ``day``.
+The columns of ``X`` represent the population intercept and the average
+daily change in response.
 
 A random-slope-only model
 -------------------------
 
-To model a subject-specific slope for ``day`` without a random intercept,
-multiply the subject dummy matrix by ``day``. This gives one random-effect
-column per subject, with the corresponding slope variance specified by
-``ScalarMatrix``:
+Multiply each row of the subject indicator matrix by the day of that
+observation. This gives a separate slope column for each subject.
 
 .. jupyter-execute::
 
@@ -205,21 +206,18 @@ observed ``day`` values for that subject and zero for all other subjects.
 ``ScalarMatrix`` uses the subject labels to determine the number of
 random effects and specifies their common variance.
 
-Because this model includes no random intercept, it does not directly
-model between-subject variation in baseline responses. With a single
-random term, the parameter names are ``G/sigma^2`` and ``R/sigma^2``.
-Since ``R`` is omitted, it defaults to
-:math:`\sigma^2 \boldsymbol{I}`, with its dimension determined by the
-random-effects design.
+All subjects have the same expected response on day zero because
+the random slope contributes zero on that day. ``G/sigma^2`` is the
+variance of the subject slopes. Since we omitted ``R``, the model uses
+:math:`\sigma^2 \boldsymbol{I}` for the residual covariance and reports
+the residual variance as ``R/sigma^2``.
 
 Random intercept and slope
 --------------------------
 
-To allow both the intercept and slope to vary across subjects, each subject
-needs two random-effect columns: one for the intercept and one for the
-slope. ``DummyMatrix`` creates the intercept columns, while multiplying
-it by ``day`` gives the slope columns. ``Augment`` combines them, placing
-all intercept columns first, followed by all slope columns.
+To let subjects start at different levels, add the intercept columns
+back to the design. ``Augment`` places the 72 intercept columns from
+``DummyMatrix`` first, followed by the 72 slope columns.
 
 The corresponding covariance matrix is constructed as :math:`G_2 \otimes I`,
 where :math:`G_2` is a shared :math:`2 \times 2` covariance matrix for the intercept and
@@ -252,11 +250,9 @@ and the subject identity matrix second, producing
 blocks. The covariance parameters are shared across subjects, while
 random effects from different subjects are independent.
 
-Alternatively, the columns of ``Z_subject`` could be interleaved by
-subject, placing each subject's intercept and slope columns together.
-In that case, the Kronecker product order would be reversed, giving
-:math:`I \otimes G_2` directly. The important point is that the column
-ordering of ``Z`` must match the row and column ordering of ``G``.
+The order of the rows and columns in ``G`` must match the columns in
+``Z``. If you put each subject's intercept next to their slope, reverse
+the Kronecker product to :math:`I \otimes G_2`.
 
 ``Gram(..., gram_type="xxt")`` parameterises the :math:`2 \times 2` covariance block
 as :math:`G_2 = LL^\top`, ensuring that it is positive semidefinite. The
@@ -269,7 +265,8 @@ factor:
     G/covariance/op_0/L_1_0   L[1, 0]
     G/covariance/op_0/L_1_1   L[1, 1]
 
-Put the fitted block back together:
+Use the estimated entries of the lower-triangular factor to reconstruct
+the covariance of the intercept and slope.
 
 .. jupyter-execute::
 
@@ -278,8 +275,8 @@ Put the fitted block back together:
 Independent intercept and slope
 -------------------------------
 
-If you do not want to estimate the covariance, use two scalar terms instead.
-This is the same construction as multiple random intercepts:
+To fix the covariance at zero, fit the intercept and slope as separate
+random terms. Each term has its own variance.
 
 .. jupyter-execute::
 
@@ -298,8 +295,9 @@ forces the intercept-slope covariance to zero.
 After fitting
 -------------
 
-The fitted object keeps the data and parameters, so post-fit quantities are
-one call away:
+Return to the model with correlated intercepts and slopes. Check
+convergence, then inspect the population estimates and the predicted
+deviations for each subject.
 
 .. jupyter-execute::
 
@@ -312,7 +310,8 @@ one call away:
     print("first three subject BLUPs (intercept, slope):")
     print(blups.reshape(2, n_subjects).T[:3])
 
-For a vector-valued term, ``blup_per_term()`` returns one entry per column of
-``Z``, in the same order. Here that is all 72 intercept BLUPs followed by all
-72 slope BLUPs, so reshaping to ``(2, n_subjects)`` and transposing gives one
-intercept-slope pair per subject.
+``blup_per_term()["subject"]`` returns the predictions in the same order
+as the columns of ``Z_subject``. The first 72 are intercept deviations
+and the next 72 are slope deviations. Reshaping and transposing gives
+one row per subject. Add each pair to the fixed intercept and slope
+to obtain that subject's fitted line.

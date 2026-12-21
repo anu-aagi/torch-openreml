@@ -1,9 +1,12 @@
 Example Datasets
 ================
 
-The package ships three example datasets: ``john_alpha`` (a field trial),
-``fa_met`` (a simulated multi-environment trial with its generating values in
-``fa_met_params``), and ``load_wheat_marker_100`` (a genomic marker matrix).
+The package includes three datasets for exploring different models.
+
+* ``john_alpha`` records plot yields from an oat variety trial.
+* ``fa_met`` contains a simulated multi-environment trial. The values
+  used to simulate it are available in ``fa_met_params``.
+* ``load_wheat_marker_100()`` loads marker scores for 100 wheat genotypes.
 
 The library ignores pandas row indexes. Use ordinary columns such as
 ``plot`` or ``genotype`` to identify observations or match records across tables.
@@ -19,8 +22,9 @@ This dataset is a Python re-export of ``john.alpha`` from the R package
 ``agridat``. It contains field trial data from a resolvable alpha lattice
 design conducted at Craibstone near Aberdeen.
 
-The experiment includes 24 oat varieties evaluated across 3 replicates,
-with each replicate arranged into 6 incomplete blocks of size 4.
+Each row represents one plot. Each of the 24 oat varieties occurs
+once in each of three replicates. Each replicate contains six blocks
+of four plots.
 
 **Shape:** 72 rows × 7 columns
 
@@ -67,7 +71,9 @@ Columns
 Design
 ~~~~~~
 
-Resolvable alpha lattice design with incomplete blocking structure.
+Each replicate includes every variety, but each block contains only
+four varieties. The block labels repeat across replicates, so use both
+``rep`` and ``block`` to identify a block.
 
 .. note::
 
@@ -92,17 +98,20 @@ torch_openreml.example_data.fa_met
 Simulated multi-environment trial with a factor-analytic genotype-by-environment
 covariance.
 
-The trial simulates 100 genotypes grown in six environments with two replicates
-per genotype-by-environment cell, giving 1,200 observations. The
-genotype-by-environment effects were generated from a factor-analytic
-covariance with two latent factors, :math:`\boldsymbol{\Sigma} =
-\boldsymbol{\Lambda}\boldsymbol{\Lambda}^\top + \boldsymbol{\Psi}`, and the
-residual variance was set to 0.3. The generating values are exposed separately
-as :py:data:`~torch_openreml.example_data.fa_met_params`.
+Each row records the yield of one genotype in one environment for one
+replicate. There are 100 genotypes, six environments and two replicates
+per combination, giving 1,200 observations.
 
-The genotype and environment labels are read as zero-padded strings
-(``001``–``100`` and ``01``–``06``), preserving the lexicographic ordering that
-:class:`~torch_openreml.covariance.DummyMatrix` relies on.
+The simulation uses two latent factors to describe how a genotype's
+performance varies across environments. The covariance is
+:math:`\boldsymbol{\Sigma} = \boldsymbol{\Lambda}\boldsymbol{\Lambda}^\top + \boldsymbol{\Psi}`
+and the residual variance is 0.3. See
+:py:data:`~torch_openreml.example_data.fa_met_params` for the values
+used in the simulation.
+
+Genotype labels (``001`` to ``100``) and environment labels (``01`` to
+``06``) include leading zeros. This keeps the labels in numerical order
+when :class:`~torch_openreml.covariance.DummyMatrix` sorts them as strings.
 
 **Shape:** 1200 rows × 5 columns
 
@@ -145,11 +154,11 @@ Columns
 Simulation
 ~~~~~~~~~~
 
-The trial was simulated from environment means
-:math:`(5.0, 5.2, 4.8, 5.1, 5.3, 4.9)`, a lower-triangular :math:`6 \times 2`
-loading matrix, six uniquenesses, and a residual variance of 0.3. The factor
-structure and the fitted recovery are worked through in
-:ref:`vig_factor_analysis`.
+The six environment means are :math:`(5.0, 5.2, 4.8, 5.1, 5.3, 4.9)`.
+A lower-triangular :math:`6 \times 2` matrix gives the factor loadings.
+Each environment also has its own variance, called its uniqueness.
+See :ref:`vig_factor_analysis` to compare the estimates with the values
+used to simulate the trial.
 
 Source
 ~~~~~~
@@ -164,10 +173,9 @@ torch_openreml.example_data.fa_met_params
 Generating values of the :py:data:`~torch_openreml.example_data.fa_met` trial,
 read from ``fa_met_params.json``.
 
-Because the trial is simulated, the truth is known and kept next to the
-observations. This allows the factor-analysis vignette to compare a fitted
-covariance, loadings, uniquenesses and environment means with the values that
-generated the data.
+Use this dictionary to check how closely a fitted model recovers
+the environment means, factor loadings, uniquenesses and covariance
+used to simulate the trial.
 
 **Type:** ``dict`` with four keys
 
@@ -212,11 +220,12 @@ torch_openreml.example_data.load_wheat_marker_100
 
 Load the raw marker matrix of 100 wheat genotypes.
 
-The function returns a DataFrame with one row per genotype and one column per
-marker. The values are raw allele scores, ``(AA, AB, BB) = (1, 0, -1)``, with
-some continuous imputed values; markers are not recoded, centred or scaled.
-Missing calls were imputed in the source data, so the matrix contains no
-missing values.
+Each row represents one wheat genotype. The first column gives the
+genotype ID and the remaining columns give the marker scores. The
+original scores are 1 for AA, 0 for AB and −1 for BB. The source data
+also include continuous values imputed for missing calls, so the
+matrix has no missing entries. The loader preserves the original
+scores without centring, scaling or recoding them.
 
 **Shape:** 100 rows × 17,115 columns (``genotype`` plus 17,114 markers)
 

@@ -2,9 +2,22 @@
 
 Factor Analysis of a Multi-Environment Trial
 ============================================
-In a multi-environment trial (MET), the same genotypes are evaluated across several environments, resulting in correlated genotype-by-environment effects. An unstructured covariance matrix for :math:`m` environments requires :math:`m(m+1)/2` parameters (21 for :math:`m = 6`). A factor-analytic (FA) structure reduces the number of parameters by representing the covariance through a small number of latent factors and environment-specific uniquenesses.
 
-This vignette fits an FA(2) model to a simulated MET dataset, examining parameter recovery against the known generating values. It also demonstrates how the factor-analytic covariance is constructed from covariance classes and how its parameters are named. The analysis is then repeated on an unbalanced version of the trial, where each genotype is grown in only a subset of the environments.
+A genotype that yields well in one environment may also perform well
+in another. In a multi-environment trial (MET), we can use these
+relationships to predict how a genotype might perform in an environment
+where it has yet to be tested.
+
+An unstructured covariance matrix for :math:`m` environments has
+:math:`m(m+1)/2` parameters. For six environments, that is 21 parameters.
+A factor-analytic (FA) model describes the shared variation with a few
+latent factors. Each environment also has its own component of variance,
+called its *uniqueness*.
+
+We fit a two-factor model, FA(2), to a simulated trial and compare the
+estimates with the values used to generate the data. We then repeat the
+analysis after removing half the genotype and environment combinations
+to see how well the model predicts the missing observations.
 
 The model
 ---------
@@ -80,17 +93,23 @@ model and the REML estimator.
 Identification
 ~~~~~~~~~~~~~~
 
-The decomposition :math:`\boldsymbol{\Sigma} = \boldsymbol{\Lambda}\boldsymbol{\Lambda}^\top + \boldsymbol{\Psi}` is not unique, since orthogonal rotations of :math:`\boldsymbol{\Lambda}` leave :math:`\boldsymbol{\Sigma}` unchanged. To identify the factor loadings, we impose a lower-triangular constraint, setting :math:`{\Lambda}_{ij} = 0` whenever :math:`j > i`.
+Different loading matrices can give the same covariance
+:math:`\boldsymbol{\Sigma} = \boldsymbol{\Lambda}\boldsymbol{\Lambda}^\top + \boldsymbol{\Psi}`.
+For instance, rotating the factors leaves the covariance unchanged.
+To fix the orientation, we set the entries above the diagonal of
+:math:`\boldsymbol{\Lambda}` to zero, so :math:`\Lambda_{ij} = 0`
+whenever :math:`j > i`.
 
-This constraint fixes the rotational indeterminacy, but the sign of each factor remains arbitrary. Consequently, estimated loadings may differ in sign from their generating values. The trial below illustrates these differences.
+We can still reverse the sign of every loading in a column without
+changing the covariance. Keep this in mind when comparing estimated
+loadings with the values used in the simulation.
 
 The data
 --------
 
-The trial is shipped with the package as the dataset
-``torch_openreml.example_data.fa_met``.  It records the yield of 100
-genotypes in six environments, with two replicates per genotype-by-environment
-cell:
+The package includes the trial as ``torch_openreml.example_data.fa_met``.
+We have 100 genotypes, six environments and two replicates of every
+genotype in each environment.
 
 .. jupyter-execute::
 
@@ -114,11 +133,14 @@ cell:
 
     fa_met.head()
 
-The dataset contains 1,200 rows, covering 100 genotypes across 6 environments, with 2 replicates per genotype-environment combination. The columns are ``genotype``, ``environment``, ``rep`` (replicate 1 or 2), ``yield`` (observed yield), and ``genetic`` (latent genotype-by-environment effect).
+Each of the 1,200 rows describes one plot. The columns ``genotype``,
+``environment`` and ``rep`` identify the plot. The ``yield`` column contains
+the observed response. The ``genetic`` column contains the simulated
+genetic effect shared by the two replicates of each genotype in a
+given environment.
 
-The data were simulated from the FA(2) structure described above.  The
-generating values are kept next to the trial in ``fa_met_params.json`` and
-exposed as ``torch_openreml.example_data.fa_met_params``:
+The package also provides the simulation parameters in
+``torch_openreml.example_data.fa_met_params``, read from ``fa_met_params.json``.
 
 .. jupyter-execute::
 
@@ -133,7 +155,9 @@ exposed as ``torch_openreml.example_data.fa_met_params``:
     print(f"{sigma2=}")
     print(f"{Sigma_g=}")
 
-Set up the design matrix :math:`\mathbf{X}` and response vector :math:`\mathbf{y}`:
+Use plot yields for the response :math:`\mathbf{y}`. The design matrix
+:math:`\mathbf{X}` has one column per environment, so each fixed-effect
+coefficient estimates the mean yield in one environment.
 
 .. jupyter-execute::
 
@@ -193,11 +217,11 @@ zero:
 Parameter names and ordering
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The free parameters are ordered
-:math:`[\boldsymbol{\theta}_Z, \boldsymbol{\theta}_G,
-\boldsymbol{\theta}_R]`. Here :math:`\boldsymbol{\theta}_Z` is empty, so the
-first parameters belong to the random-effect covariance and the last one to
-the residual.
+Free parameters follow the order
+:math:`[\boldsymbol{\theta}_Z, \boldsymbol{\theta}_G, \boldsymbol{\theta}_R]`.
+The labels fully determine ``Z``, so it contributes no parameters.
+The parameters of ``G`` therefore come first, followed by the residual
+parameter from ``R``.
 
 .. jupyter-execute::
 
@@ -212,11 +236,11 @@ The names follow the paths of the covariance tree:
   :math:`\psi_j`.
 - ``R/sigma^2`` is the residual variance.
 
-The loadings are unconstrained.  The uniquenesses and the residual variance
-are parameterised on the log-variance scale, :math:`\psi_j = \exp(2\theta)`
-and :math:`\sigma^2 = \exp(2\theta)`, so a free value of zero corresponds to a
-variance of one.  In total the model has :math:`11 + 6 + 1 = 18` free
-parameters.
+The model estimates 18 free parameters. Eleven are unconstrained
+loadings. The other seven are log standard deviations for the six
+environment-specific components and the residual. The transform
+:math:`e^{2\theta}` converts each log standard deviation to a variance,
+so a starting value of zero gives a variance of one.
 
 Fitting the model
 -----------------
@@ -236,9 +260,9 @@ backtracking, the length of the clipped step actually taken
 restricted log-likelihood.  The fit converges in 17 iterations, in about a
 second and a half.
 
-The fitted covariance-parameter vector is on the transformed scale: the first
-11 entries are loadings, the next six are half-log uniquenesses, and the last
-is the half-log residual variance.
+In ``theta_hat``, the first 11 entries are loadings. The next six
+are the log standard deviations for individual environments, and the
+last is the log residual standard deviation.
 
 .. jupyter-execute::
 
@@ -254,14 +278,13 @@ individual components:
     params = reml.build_params(out_format="dict")
     params
 
-The residual variance `R/sigma^2` is estimated at :math:`\hat{\sigma}^2 \approx 0.30`,
-almost exactly the generating value of 0.3.
+The estimated residual variance, ``R/sigma^2``, is approximately 0.30,
+close to the value of 0.3 used in the simulation.
 
-The covariance tree is often the most direct way to get at the matrices
-themselves.  The fitted :math:`\boldsymbol{\Sigma}` is at
-``"G/environment"``, the loadings at
-``"G/environment/factors/loadings"``, and the uniqueness matrix at
-``"G/environment/uniqueness"``:
+Use ``tree()`` to inspect the fitted matrices. Look up
+:math:`\boldsymbol{\Sigma}` at ``"G/environment"``, the loadings at
+``"G/environment/factors/loadings"`` and the diagonal matrix of
+uniquenesses at ``"G/environment/uniqueness"``.
 
 .. jupyter-execute::
 
@@ -275,13 +298,15 @@ themselves.  The fitted :math:`\boldsymbol{\Sigma}` is at
 
     Psi_hat
 
-The estimated uniquenesses are in the right range but do not exactly match the generating values :math:`(0.5, 0.4, 0.5, 0.6, 0.4, 0.5)`. This reflects sampling variability in estimating the genetic covariance structure from 100 genotypes, with the uniquenesses estimated jointly with the factor loadings. Such deviations are expected even when the model is correctly specified and successfully fitted.
+The estimated uniquenesses differ somewhat from the values used in
+the simulation, :math:`(0.5, 0.4, 0.5, 0.6, 0.4, 0.5)`. With only 100
+genotypes, we expect some sampling variation, especially because we
+estimate the uniquenesses and loadings together.
 
 
-The fitted loadings are a representative of the rotation orbit, and the sign
-of each column is arbitrary.  Before comparing with the generating matrix, it
-is therefore natural to flip each column so that its leading entry is
-positive.  The flip does not change :math:`\boldsymbol{\Sigma}`:
+To compare the fitted and simulated loadings, change the sign of
+each column whose leading entry is negative. This leaves
+:math:`\boldsymbol{\Sigma}` unchanged.
 
 .. jupyter-execute::
 
@@ -294,7 +319,12 @@ positive.  The flip does not change :math:`\boldsymbol{\Sigma}`:
 
     loadings
 
-The first factor captures the same broad pattern as the generator, with loadings that decline from early to late environments. The second factor is similarly dominated by the later environments, although its smaller loadings differ from the generating values. This reflects the trade-off between factor loadings and uniquenesses in the likelihood, making individual parameter estimates less stable than the covariance structure they jointly determine. Therefore, the appropriate quantity to compare with the generating values is :math:`\boldsymbol{\Sigma}`, rather than the individual loadings.
+The loadings for the first factor decrease from the first environment
+to the last, as they do in the simulation. The second factor has its
+largest loadings in the later environments. Some smaller loadings
+differ because changes in the loadings can offset changes in the
+uniquenesses. To see how well the model captures the relationships
+between environments, compare the covariance matrices directly.
 
 .. jupyter-execute::
 
@@ -304,16 +334,16 @@ The first factor captures the same broad pattern as the generator, with loadings
 
     torch.corrcoef(torch.stack([Sigma_hat.flatten(), Sigma_g.flatten()]))[0, 1]
 
-The fitted covariance has a correlation of approximately 0.95 with the generating covariance, with a maximum element-wise absolute error of approximately 0.23.
+The correlation between corresponding entries of the two covariance
+matrices is about 0.95. The largest absolute difference is about 0.23.
 
 Recovery of the genotype-by-environment effects
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The random-effect predictions can be obtained from
-:meth:`~torch_openreml.MixedModelREML.blup_per_term`, which returns predictions
-keyed by term name. Here, there is a single term, `"genotype"`. Comparing
-these predictions with the generating effects in the `genetic` column
-assesses the fit at the individual genotype-by-environment level:
+Use :meth:`~torch_openreml.MixedModelREML.blup_per_term` with the term
+name ``g_by_e``. We have one prediction for each genotype in each
+environment. To compare predictions with the simulated effects in
+``genetic``, keep just one copy of each effect across the two replicates.
 
 .. jupyter-execute::
 
@@ -327,7 +357,9 @@ assesses the fit at the individual genotype-by-environment level:
 
     (blup - genetic).pow(2).mean().sqrt()
 
-The correlation is high, but the root mean squared error remains nonzero because the BLUPs are shrunk towards zero relative to the generating effects and are affected by estimation error in the covariance parameters.
+The predictions track the simulated effects closely, but the root mean
+squared error (RMSE) is still positive. The BLUPs shrink towards zero,
+and the covariance estimates also carry some uncertainty.
 
 Recovery of the fixed effects
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -348,7 +380,12 @@ all estimates are within approximately 2 standard errors.
 Choosing the number of factors
 ------------------------------
 
-In practice, :math:`k` is unknown. A simple approach is to fit the model with :math:`k = 1, 2, 3` and compare the restricted log-likelihoods. Since the fixed-effects structure is identical across fits, the AIC is :math:`-2\ell_R + 2p`, where :math:`p` is the number of covariance parameters.
+How many factors does the trial support? Fit models with
+:math:`k = 1, 2, 3`. They use the same observations and fixed effects,
+so we can compare their restricted log-likelihoods. We use
+:math:`\mathrm{AIC} = -2\ell_R + 2p`, where :math:`p` counts the
+covariance parameters. Lower AIC values indicate a better balance
+between fit and model complexity.
 
 .. jupyter-execute::
 
@@ -378,9 +415,14 @@ AIC prefers two factors here, which is consistent with the generating model.
 An unbalanced design
 --------------------
 
-The trial above is balanced by construction, with every genotype appearing in every environment and two replicates per cell. Real multi-environment trials rarely have such a complete structure. Genotypes enter and leave testing at different sites, resulting in a ragged pattern of observed cells and different numbers of genotypes across environments. In this second part, cells are removed from the simulated trial while retaining both replicates in every remaining cell. Each genotype is grown in three of the six environments, selected at random using a fixed seed to ensure reproducibility.
+In the complete trial, every genotype appears in every environment.
+In practice, a genotype may enter testing late or be grown at only
+a few sites. To mimic this, we randomly select three of the six
+environments for each genotype and keep both replicates there.
+A fixed random seed makes the selection reproducible.
 
-Removing cells changes only the data. The model, parameterisation and number of free parameters remain the same as in the first part. The difference lies in how much information the data provide about those parameters.
+We fit the same model with the same 18 parameters. The smaller trial
+gives us less information about each one.
 
 The unbalanced trial
 ~~~~~~~~~~~~~~~~~~~~
@@ -404,9 +446,7 @@ The unbalanced trial
 
     unbalanced.head()
 
-Each genotype retains three randomly selected environments, with both
-replicates in each. `missing` records the
-environments omitted for each genotype.
+The variable ``missing`` lists the environments omitted for each genotype.
 
 The resulting subset contains 600 observations across 300 genotype–environment
 cells, with between 42 and 55 genotypes per environment, down from 100:
@@ -463,7 +503,12 @@ Recovery of the covariance
 
     Psi_u
 
-The uniquenesses are noisier. The fifth is estimated to be zero, or rather, so close to zero that it prints as zero. Since uniquenesses are exponentiated, no finite parameter estimate can reach the boundary. However, the optimizer pushes the unconstrained parameter far into the negative region, causing :math:`e^{2\theta}` to underflow. This reflects a flat direction in the likelihood: the two factors can explain almost all of environment 5's variance.
+The estimated uniqueness for environment 5 is small enough to display
+as zero. Mathematically, :math:`e^{2\theta}` is positive for every
+finite :math:`\theta`. In floating-point arithmetic, a sufficiently
+negative value can make the result round to zero. Here the two shared
+factors account for almost all the estimated genetic variance in
+environment 5.
 
 .. jupyter-execute::
 
@@ -479,8 +524,9 @@ The correlation with the generating covariance drops slightly, and the largest e
 Recovery of the genotype-by-environment effects
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The practical reason for fitting the covariance is to predict the cells that
-were not observed.  The BLUPs of the 600 cell effects are
+We have data for 300 of the 600 genotype and environment combinations.
+Can we predict the genetic effects for the other 300? First retrieve
+the predictions for all 600 combinations.
 
 .. jupyter-execute::
 
@@ -521,32 +567,33 @@ and the cells without observations as
 
     blup_u[~seen].std(), genetic[~seen].std()
 
-The observed cells are predicted as well as before.  The unobserved cells are
-not simply left at zero.  Their BLUPs are given by
+The predictions for observed combinations are about as accurate as
+in the complete trial. To understand how the model predicts missing
+combinations, recall the BLUP formula
 
 .. math::
 
    \text{BLUP} = \mathbf{G}\mathbf{Z}^\top\mathbf{V}^{-1}\mathbf{r},
 
-and the rows of :math:`\mathbf{G}` corresponding to unobserved cells are
-correlated with those of the same genotype's observed cells.  Through
-:math:`\boldsymbol{\Sigma}`, the model therefore borrows information from the
-environments where the genotype *was* grown.  The resulting predictions have
-a correlation of 0.50 with the generating effects and an RMSE of 0.89.
+where :math:`\mathbf{r}` contains the marginal residuals.
+The covariance matrix :math:`\boldsymbol{\Sigma}` links the effects
+of the same genotype in different environments. Performance in the
+three observed environments therefore helps predict performance in
+the other three. For the missing combinations, the predictions have
+a correlation of 0.50 with the simulated effects and an RMSE of 0.89.
 
-Two factors limit their accuracy.  First, the covariance is estimated, so the
-prediction weights are estimated rather than known.  Second, the observed
-effects are themselves shrunk, providing a shrunken basis for predicting the
-missing cells.  The standard deviation of the unobserved BLUPs is 0.60,
-compared with 1.00 for the generating values.  This shrinkage pulls
-predictions towards the mean, under-predicting good genotypes and
-over-predicting poor ones.
+These predictions are less variable than the simulated effects.
+Their standard deviation is 0.60, compared with 1.00 in the simulation.
+The model relies on estimated relationships between environments and
+has no direct observations for the missing combinations. Predictions
+therefore tend to be closer to the mean, especially for genotypes at
+either extreme.
 
 Choosing the number of factors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The comparison of the previous section has to be repeated on the reduced
-data:
+Repeat the comparison of one, two and three factors using only the
+observations in the reduced trial.
 
 .. jupyter-execute::
 
@@ -571,12 +618,10 @@ data:
         p_k, loglik_k, aic_k = fit_fa_u(k_k)
         print(f"k = {k_k}: p = {p_k}, loglik = {loglik_k:.3f}, AIC = {aic_k:.3f}")
 
-AIC now favours one factor, 568.0 compared with 570.6 for two factors, reversing
-the result from the balanced analysis.  Although the covariance is still
-recovered, there is little evidence for the second factor.  The :math:`k=2`
-fit also had to push one uniqueness to zero to accommodate it.
+With half the combinations observed, AIC favours one factor (568.0)
+over two (570.6). In the two-factor fit, the estimated uniqueness for
+one environment is close to zero.
 
-A difference of 2.6 provides only weak evidence, and this is a simulated
-trial whose true number of factors is two.  The conclusion is not that the
-model has one factor, but that 300 observed cells provide too little
-information to distinguish between the two.
+The AIC difference of 2.6 gives only weak support for the simpler
+model. We know the simulation used two factors. With only 300 observed
+combinations, it is harder to distinguish the two models.

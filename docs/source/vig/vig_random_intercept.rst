@@ -3,39 +3,41 @@
 Random-Intercept Models
 =======================
 
-A random intercept allows the baseline response to vary across groups.
-It is represented by a ``(Z, G)`` pair, where ``Z`` is the random-effects
-design matrix and ``G`` specifies the covariance structure.
+A random intercept lets each group have its own baseline response.
+In a sleep study, for example, subjects can start at different levels
+even if their responses change at the same rate each day.
 
-For a grouping factor ``g`` with ``m`` groups, each observation belongs
-to one group. The design matrix ``Z`` contains one column per group,
-with an indicator identifying the group to which each observation
-belongs. The corresponding covariance matrix is
+Describe each grouping factor ``g`` with a pair of matrices ``(Z, G)``.
+The design matrix ``Z`` has one row per observation and one column per
+group. Each row contains a one in the column for its group and zeros
+elsewhere. For ``m`` independent groups with a common variance, the
+covariance matrix is
 
 .. math::
 
     \boldsymbol{G} = \sigma^2 \boldsymbol{I}_m,
 
-where ``I_m`` is an ``m``-dimensional identity matrix. This specifies
-a common random-intercept variance ``sigma^2`` across groups, with
-independent random intercepts.
+where :math:`\boldsymbol{I}_m` is the identity matrix of size ``m``.
+Each diagonal entry of ``G`` is the variance of a group's random intercept.
 
-In ``torch-openreml``, construct this pair using
-:class:`~torch_openreml.covariance.DummyMatrix` for ``Z`` and
-:class:`~torch_openreml.covariance.ScalarMatrix` for ``G``:
+Pass the same labels to :class:`~torch_openreml.covariance.DummyMatrix`
+to build ``Z`` and :class:`~torch_openreml.covariance.ScalarMatrix` to
+specify ``G``.
 
 .. code-block:: python
 
     Z = DummyMatrix(g)
     G = ScalarMatrix(g)
 
-Add one ``(Z, G)`` pair per grouping factor. This page is a quick
-reference. See :ref:`vig_mixed_model_reml` for the full API.
+Add one ``(Z, G)`` pair for each grouping factor. See
+:ref:`vig_mixed_model_reml` for details of the fitting procedure.
 
 Simulate a small sleep study
 ----------------------------
 
-Six sites, six subjects per site, and six days per subject.
+We follow six subjects at each of six sites for six days. Each row
+records one subject's response on one day, giving 216 observations
+for 36 subjects.
 
 .. jupyter-execute::
     :hide-code:
@@ -88,7 +90,7 @@ Six sites, six subjects per site, and six days per subject.
     )
     data.head()
 
-A per-column summary:
+The following table summarises each variable.
 
 .. jupyter-execute::
     :hide-code:
@@ -156,14 +158,15 @@ A per-column summary:
 
    </details>
 
-``X`` contains only the fixed effects: an intercept and ``day``.
+The two columns of ``X`` represent the population intercept and the
+average change in response per day.
 
 One random intercept
 --------------------
 
-For a subject-level intercept, pass the same label column to both classes:
-``DummyMatrix`` builds ``Z``, and ``ScalarMatrix`` uses the distinct labels to
-size ``G``.
+Use the subject labels to build both matrices. ``Z_subject`` has
+216 rows and 36 columns. ``G_subject`` has 36 rows and 36 columns,
+one for each subject.
 
 .. jupyter-execute::
 
@@ -175,14 +178,17 @@ size ``G``.
 
     reml_subject.build_params(out_format="dict")
 
-The dictionary maps parameter names to variances. Because ``R`` is omitted,
-it defaults to :math:`\sigma^2 \boldsymbol{I}`, sized from the random-effect design. With one
-random term, the names are ``G/sigma^2`` and ``R/sigma^2``.
+The output gives two variances. ``G/sigma^2`` measures how much
+baseline responses vary between subjects. ``R/sigma^2`` measures the
+remaining variation within subjects. Omitting ``R`` gives independent
+residuals with a common variance, :math:`\sigma^2 \boldsymbol{I}`.
 
 Multiple random intercepts
 --------------------------
 
-Add another pair. Here site and subject are both random intercepts:
+Subjects at the same site may have similar baseline responses.
+Add a site intercept so that each subject's baseline includes both
+a site effect and an individual effect.
 
 .. jupyter-execute::
 
@@ -197,14 +203,15 @@ Add another pair. Here site and subject are both random intercepts:
 
     reml_site_subject.build_params(out_format="dict")
 
-With several terms, the names include the term name:
-``G/site/sigma^2`` and ``G/subject/sigma^2``.
+The names now tell you which variance belongs to which grouping factor.
+``G/site/sigma^2`` describes variation between sites and
+``G/subject/sigma^2`` describes variation between subjects within sites.
 
 After fitting
 -------------
 
-The fitted object keeps the data and parameters, so post-fit quantities are
-one call away:
+Check convergence before interpreting the estimates. The model stores
+the training data, so you can call these methods without passing it again.
 
 .. jupyter-execute::
 
@@ -217,6 +224,7 @@ one call away:
     print("site BLUPs:", blups["site"])
     print("subject BLUPs:", blups["subject"])
 
-``blue()`` returns the fixed effects, ``var_blue()`` their variances, and
-``blup_per_term()`` one prediction vector per random term.
+``blue()`` returns the estimated population intercept and daily change.
+The square roots of ``var_blue()`` are their standard errors.
+``blup_per_term()`` returns separate predictions for sites and subjects.
 

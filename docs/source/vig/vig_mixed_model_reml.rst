@@ -3,17 +3,14 @@
 Introduction to Mixed Model REML Estimation
 ===========================================
 
-The :class:`~torch_openreml.MixedModelREML` class implements restricted
-maximum likelihood (REML) estimation for linear mixed models, using the
-average information (AI) algorithm. The AI algorithm combines the stability of
-the expected information matrix with the curvature information of the observed
-information matrix, leading to efficient and robust estimation of covariance
-parameters.
+Use :class:`~torch_openreml.MixedModelREML` to fit a linear mixed model
+when you have design matrices or want to specify your own covariance
+structure. The model estimates variance components by restricted
+maximum likelihood (REML) using the average information (AI) algorithm.
 
-This vignette introduces the mixed model formulation, explains how to specify
-random-effect and residual terms, demonstrates optimisation workflows, and
-covers post-estimation utilities such as BLUEs, BLUPs, marginal predictions,
-residuals, and convergence diagnostics.
+We start with the model equations, then build a model from its random
+effects and residual covariance. The final sections show how to check
+convergence, interpret the estimates and predict new observations.
 
 The model
 ---------
@@ -70,9 +67,9 @@ where the marginal covariance matrix is
     \mathbf{G}_i(\boldsymbol{\theta})
     \mathbf{Z}_i(\boldsymbol{\theta})^\top,
 
-with :math:`\boldsymbol{\theta}` the variance-component vector collecting the
-parameters of the random-effect covariances, the residual covariance, and any
-parameterised incidence matrices.
+where :math:`\boldsymbol{\theta}` contains the free parameters of the
+random-effect designs, the random-effect covariances and the residual
+covariance.
 
 The REML estimator maximises the restricted log-likelihood
 
@@ -103,10 +100,11 @@ where
 
 is the residual projection matrix.
 
-The C-form evaluates the same log-likelihood without forming
-:math:`\mathbf{V}`.  Write :math:`\mathbf{Z}` for the combined incidence
-matrix of all :math:`b` terms and :math:`\mathbf{G}` for the block-diagonal
-covariance of their random effects, and let
+The C-form evaluates the same log-likelihood without building
+:math:`\mathbf{V}`. Join the designs for the :math:`b` random terms
+side by side to form :math:`\mathbf{Z}`. Place their covariance
+matrices along the diagonal of :math:`\mathbf{G}`. Using these
+matrices, define
 
 .. math::
 
@@ -153,30 +151,44 @@ which involves only :math:`\mathbf{C}`, :math:`\mathbf{R}` and
 
 .. important::
 
-    Internally, :class:`~torch_openreml.MixedModelREML` repeatedly evaluates
+    At each iteration, :class:`~torch_openreml.MixedModelREML` calculates
+    the score vector and the average information matrix. The score tells
+    us how the restricted log-likelihood changes with each parameter.
+    The information matrix helps determine the size and direction of
+    the next step.
 
-    - the score vector,
-    - and the average information matrix,
-
-    until convergence criteria are satisfied.  The default
-    :class:`~torch_openreml.methods.CForm` method derives these from the
-    random-effect and residual covariances
-    :math:`\mathbf{Z}_i`, :math:`\mathbf{G}_i` and :math:`\mathbf{R}` and
-    their derivatives, forming the projection :math:`\mathbf{P}` from that
-    block structure without ever assembling the :math:`n \times n` marginal
-    covariance :math:`\mathbf{V}`.  The alternative
-    :class:`~torch_openreml.methods.Marginal` method instead evaluates
-    :math:`\mathbf{V}` and its derivatives
+    :class:`~torch_openreml.methods.CForm` uses the design and covariance
+    matrices :math:`\mathbf{Z}_i`, :math:`\mathbf{G}_i` and :math:`\mathbf{R}`
+    and their derivatives. :class:`~torch_openreml.methods.Marginal`
+    uses the marginal covariance :math:`\mathbf{V}` and its derivatives
     :math:`\partial \mathbf{V} / \partial \theta_k` directly.
 
-Constructing the REML object
-----------------------------
+Specify the random effects and residuals
+----------------------------------------
 
-The :class:`~torch_openreml.MixedModelREML` constructor accepts random-effect terms as ``(design, covariance)`` pairs, where ``design`` is the incidence matrix :math:`\mathbf{Z}_i` and ``covariance`` represents :math:`\mathbf{G}_i`. Terms can be supplied positionally or by keyword. Positional terms are named ``random_term_0``, ``random_term_1``, and so on, in the order supplied, and precede keyword terms. Keyword names must be unique and cannot be ``R`` or ``method``. Each term name defines a namespace for its parameters and serves as the key in post-estimation methods that report results by term, such as :meth:`~torch_openreml.MixedModelREML.blup_per_term`.
+Pass one ``(design, covariance)`` pair to :class:`~torch_openreml.MixedModelREML`
+for each random term. For example, a random intercept for each site
+needs a design :math:`\mathbf{Z}_i` that identifies the site of each
+observation and a covariance :math:`\mathbf{G}_i` that describes how
+the site intercepts vary.
 
-Both ``design`` and ``covariance`` can be specified as either a tensor or a :class:`~torch_openreml.covariance.matrix.Matrix`. Tensors are treated as fixed matrices, while :class:`~torch_openreml.covariance.matrix.Matrix` objects may contain free parameters that are estimated jointly with the other model parameters.
+Name a term with a keyword such as ``site=(Z, G)``. You can then retrieve
+its predictions with ``reml.blup_per_term()["site"]``. The method
+:meth:`~torch_openreml.MixedModelREML.blup_per_term` uses these names
+as dictionary keys. Positional terms come first and receive names
+such as ``random_term_0`` and ``random_term_1``. Names must be unique.
+The keywords ``R`` and ``method`` are reserved.
 
-The residual covariance ``R`` accepts either a :class:`~torch_openreml.covariance.matrix.Matrix` or a two-dimensional tensor. If omitted, it defaults to :math:`\sigma^2 \mathbf{I}`, with its dimension inferred from the random-effect design. It must be supplied explicitly when the model has no random-effect terms.
+For either part of the pair, supply a fixed tensor or a
+:class:`~torch_openreml.covariance.matrix.Matrix`. If the matrix has
+free parameters, the optimiser estimates them along with the other
+model parameters.
+
+Use ``R`` to supply the residual covariance as a matrix object or a
+two-dimensional tensor. If you omit ``R``, the model counts the rows
+of the random-effect design and assumes independent residuals with a
+common variance, :math:`\sigma^2 \mathbf{I}`. Without a random-effect
+design, you must supply ``R`` explicitly.
 
 .. code-block:: python
 
@@ -185,10 +197,13 @@ The residual covariance ``R`` accepts either a :class:`~torch_openreml.covarianc
     reml = MixedModelREML((Z, G), R=R)
 
 
-Via ``SimpleMatrix`` (function-based)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Define a matrix with a function
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For quick prototyping, :class:`~torch_openreml.covariance.SimpleMatrix` provides a convenient way to define a matrix through a user-supplied function. All parameters are free and unconstrained, so transformations can be applied within the function to enforce parameter constraints.
+Use :class:`~torch_openreml.covariance.SimpleMatrix` when you can
+describe a matrix with a Python function. The function receives a
+vector of unconstrained parameters. Apply any transforms you need
+inside the function.
 
 .. code-block:: python
 
@@ -210,10 +225,11 @@ For quick prototyping, :class:`~torch_openreml.covariance.SimpleMatrix` provides
     R = SimpleMatrix(num_free_params=2, call=my_r)
     reml = MixedModelREML(R=R)
 
-In this example:
+The two parameters play different roles in this covariance.
 
-- ``theta[0]`` controls the variance scale through an exponential transformation.
-- ``theta[1]`` controls the correlation parameter through a sigmoid transformation.
+- ``theta[0]`` sets the overall scale through an exponential transform.
+- ``theta[1]`` sets the weight of the shared component through a sigmoid
+  transform.
 
 The resulting residual covariance matrix is
 
@@ -221,11 +237,17 @@ The resulting residual covariance matrix is
 
     \mathbf{R} = \sigma^2 (\mathbf{I} + \rho \mathbf{J}),
 
-where :math:`\mathbf{J}` is the all-ones matrix.
+where :math:`\mathbf{J}` is a matrix of ones. Each observation has
+variance :math:`\sigma^2(1+\rho)` and each distinct pair has covariance
+:math:`\sigma^2\rho`. The correlation is therefore
+:math:`\rho/(1+\rho)`.
 
-The supplied function is automatically differentiated by PyTorch, so no derivative code is required.
+PyTorch differentiates the function automatically.
 
-:class:`~torch_openreml.covariance.SimpleMatrix` can also be used to define design matrices :math:`\mathbf{Z}_i` and random-effect covariance matrices :math:`\mathbf{G}_i`. For example, the following defines a diagonal random-effect covariance matrix with an estimated variance parameter:
+You can also use :class:`~torch_openreml.covariance.SimpleMatrix` for
+a random-effect design :math:`\mathbf{Z}_i` or covariance
+:math:`\mathbf{G}_i`. The next function builds a diagonal covariance
+matrix for three independent effects with a common variance.
 
 .. code-block:: python
 
@@ -238,7 +260,9 @@ The supplied function is automatically differentiated by PyTorch, so no derivati
     Z = torch.eye(3)
     reml = MixedModelREML((Z, G))
 
-The gradient can also be supplied manually through the ``manual_grad`` argument. This is useful when analytical derivatives are available and can be computed more efficiently than automatic differentiation, particularly for computationally expensive matrix constructions. For the diagonal covariance matrix above, the analytical gradient is:
+If you have an analytical derivative, you can supply it through
+``manual_grad``. For this diagonal matrix, differentiating the
+exponential leaves the diagonal entries unchanged.
 
 .. code-block:: python
 
@@ -250,14 +274,19 @@ The gradient can also be supplied manually through the ``manual_grad`` argument.
 
     reml = MixedModelREML((Z, G))
 
-The gradient function returns a tensor of shape ``(num_free_params, *matrix_shape)``, where each slice along the first dimension contains the derivative of the matrix with respect to the corresponding parameter. Here, the shape is ``(1, 3, 3)``.
+Here the derivative tensor has shape ``(1, 3, 3)`` because there is
+one free parameter and the matrix has three rows and three columns.
+In general, the shape is ``(num_free_params, *matrix_shape)``, with one
+derivative matrix per free parameter.
 
-Via a covariance Matrix builder
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Use built-in matrices
+~~~~~~~~~~~~~~~~~~~~~
 
-When a covariance structure matches one of the built-in structures, it is generally clearer to construct it using the covariance builders rather than defining it manually.
+Many common covariance structures already have a matrix class.
+For example, use ``ScalarMatrix`` for the shared variance in the
+previous example.
 
-The covariance builder API provides reusable components, including:
+The following classes cover several common patterns of variation.
 
 - :class:`~torch_openreml.covariance.ScalarMatrix`
 - :class:`~torch_openreml.covariance.IdentityMatrix`
@@ -265,14 +294,15 @@ The covariance builder API provides reusable components, including:
 - :class:`~torch_openreml.covariance.AR1Matrix`
 - :class:`~torch_openreml.covariance.CompoundSymmetricMatrix`
 
-These components can be combined using composition operators, including:
+Use operators to combine these matrices into more complex structures.
 
 - :class:`~torch_openreml.covariance.Sum`
 - :class:`~torch_openreml.covariance.BlockDiagonal`
 - :class:`~torch_openreml.covariance.KroneckerProduct`
 - :class:`~torch_openreml.covariance.Gram`
 
-For example:
+For example, this field trial has a random intercept for each genotype
+and another for each block within a replicate.
 
 .. code-block:: python
 
@@ -289,11 +319,9 @@ For example:
         )
     )
 
-The covariance builders handle the underlying implementation, including:
-
-- Parameter bookkeeping and transformations.
-- Construction of the design matrices :math:`\mathbf{Z}_i`, random-effect covariance matrices :math:`\mathbf{G}_i`, and residual covariance matrix :math:`\mathbf{R}`.
-- Computation of component derivatives.
+The matrix classes keep track of parameter names and transforms,
+build :math:`\mathbf{Z}_i`, :math:`\mathbf{G}_i` and :math:`\mathbf{R}`,
+and compute the derivatives needed for fitting.
 
 .. note::
 
@@ -308,7 +336,9 @@ The covariance builders handle the underlying implementation, including:
 Parameter names and ordering
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The free parameters in :math:`\boldsymbol{\theta}` are named according to their associated term and matrix. Since these are the same parameters used to construct the marginal covariance matrix, their names can be inspected before fitting:
+Before fitting, inspect ``reml.V.free_param_names`` to see which
+parameters the model will estimate and in what order. Each name tells
+you which matrix and term a parameter belongs to.
 
 .. code-block:: python
 
@@ -322,7 +352,8 @@ The free parameters in :math:`\boldsymbol{\theta}` are named according to their 
     )
     reml.V.free_param_names
 
-which returns:
+The environment contributes two parameters, the genotype contributes
+one and the residual contributes one.
 
 .. code-block:: text
 
@@ -334,7 +365,11 @@ The parameters are ordered as
 Choosing the numerical method
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The ``method`` argument controls how the score vector and average information matrix are computed. By default, ``"auto"`` uses the C-form when applicable and falls back to the :math:`\mathbf{V}`-based marginal method otherwise. The ``"cform"`` and ``"marginal"`` options force the corresponding method:
+The ``method`` argument selects how to calculate the score and average
+information. With ``"auto"``, the model tries the C-form when there are
+random effects. It uses the marginal method for models without random
+effects or if the C-form raises a ``RuntimeError``. Set ``method`` to
+``"cform"`` or ``"marginal"`` to use only that method.
 
 .. code-block:: python
 
@@ -343,7 +378,8 @@ The ``method`` argument controls how the score vector and average information ma
         method="marginal",
     )
 
-You can also pass a configured method instance to customise its options, such as the trace approximation used by the marginal method:
+To change how a method works, pass a configured instance. Here the
+marginal method chooses when to approximate the trace in the score.
 
 .. code-block:: python
 
@@ -357,8 +393,10 @@ You can also pass a configured method instance to customise its options, such as
 Running the optimiser
 ---------------------
 
-Once the REML object is constructed, optimisation is performed with
-:meth:`~torch_openreml.MixedModelREML.optimize`:
+Pass the response and the fixed-effect design to
+:meth:`~torch_openreml.MixedModelREML.optimize`. In this example, each
+of the ten rows of ``X`` describes the same observation as the
+corresponding entry in ``y`` and ``group``.
 
 .. jupyter-execute::
 
@@ -482,7 +520,8 @@ If the condition is not satisfied, the step length is reduced according to
 
 and the candidate is evaluated again. This backtracking continues for at most ``armijo_trials`` attempts and stops if :math:`\eta` falls below ``eta_min``.
 
-If no candidate is accepted, the optimiser takes a single normalised gradient step as a fallback:
+If all trials fail, the optimiser takes a small step in the direction
+of the score. It scales that direction to have a norm of at most one.
 
 .. math::
 
@@ -497,7 +536,8 @@ If no candidate is accepted, the optimiser takes a single normalised gradient st
         \mathrm{ub}
     \right).
 
-This fallback step is recorded as not accepted. After each iteration, the step length is reset to ``eta_max``.
+The history records ``accepted=False`` for this fallback, even though
+the parameters change. Each new iteration starts at ``eta_max``.
 
 Optimisation controls
 ~~~~~~~~~~~~~~~~~~~~~
@@ -550,7 +590,8 @@ Optimisation controls
 Convergence criteria
 ~~~~~~~~~~~~~~~~~~~~
 
-Two checks are available.
+The optimiser checks how much the estimates and the restricted
+log-likelihood changed during the last iteration.
 
 Parameter update
     The largest absolute component of the clipped step must satisfy
@@ -566,20 +607,22 @@ Log-likelihood change
 
         \left| \ell_R^{(t)} - \ell_R^{(t-1)} \right| < \texttt{tol\_loglik}.
 
-The defaults are ``tol_update = 1e-4`` and ``tol_loglik = 1e-4``.  Both
-enabled checks must pass simultaneously, and at least two iterations are
-required before convergence can be declared.  Either check can be disabled
-with ``check_update=False`` or ``check_loglik=False``.
-:meth:`~torch_openreml.MixedModelREML.is_converged` reports whether the last
-recorded iteration met the criteria.
+By default, both changes must be smaller than their tolerances in
+the same iteration. Both ``tol_update`` and ``tol_loglik`` default to
+``1e-4``. The optimiser needs at least two iterations to check convergence.
+
+Use ``check_update=False`` or ``check_loglik=False`` to disable a check.
+Call :meth:`~torch_openreml.MixedModelREML.is_converged` to see whether
+the latest iteration passed all enabled checks.
 
 Optimisation history
 --------------------
 
-Every iteration of :meth:`~torch_openreml.MixedModelREML.optimize` is
-appended to ``reml.history``, a dict of lists that is reset when a new
-optimisation starts; it is ``None`` until ``optimize`` has run.  Each list
-holds one entry per iteration, where ``k`` is the number of free parameters:
+Before fitting, ``reml.history`` is ``None``. Each call to
+:meth:`~torch_openreml.MixedModelREML.optimize` starts a new history.
+It stores one list per quantity, with one entry per iteration.
+For example, ``reml.history["loglik"][-1]`` gives the restricted
+log-likelihood after the last step. Here ``k`` counts the free parameters.
 
 ``free_params``
     Covariance parameters after the step, shape ``(k,)``.
@@ -608,13 +651,13 @@ holds one entry per iteration, where ``k`` is the number of free parameters:
     history = reml.history
     history["loglik"]
 
-Stacking a list gives the trajectory, for example the log-likelihood:
+Stack the recorded values to see how the log-likelihood changed during fitting.
 
 .. jupyter-execute::
 
     torch.stack(history["loglik"])
 
-or the covariance parameters:
+You can also follow the estimates of each parameter across iterations.
 
 .. jupyter-execute::
 
@@ -623,15 +666,17 @@ or the covariance parameters:
 Post-estimation methods
 -----------------------
 
-After optimisation, the fitted REML object provides several utilities for extracting estimates and predictions.
+After fitting, the model reuses the response, fixed-effect design and
+last parameter estimates. You can also select the iteration with the
+highest recorded restricted log-likelihood.
 
 Retrieving parameter estimates
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 `get_free_params(select="last")`
-    Return ``(names, free_params)``.  ``select="best"`` selects the iterate
-    with the largest recorded log-likelihood, which is useful when
-    optimisation overshoots or oscillates near convergence.
+    Return the names and estimates of the free parameters. The default
+    selects the last iteration. Use ``select="best"`` for the iteration
+    with the highest recorded restricted log-likelihood.
 
 .. jupyter-execute::
 
@@ -676,7 +721,8 @@ Retrieving parameter estimates
 Fixed effects
 ~~~~~~~~~~~~~
 
-The BLUE of the fixed effects is
+The best linear unbiased estimator (BLUE) gives one fixed-effect
+estimate per column of the design matrix.
 
 .. math::
 
@@ -711,7 +757,8 @@ The BLUE of the fixed effects is
 Random effects
 ~~~~~~~~~~~~~~
 
-The BLUP of the random effects is
+The best linear unbiased predictor (BLUP) gives one predicted random
+effect per column of the random-effect design.
 
 .. math::
 
@@ -794,19 +841,19 @@ Predictions
     y_conditional
 
 `predict_new(x, z=None, free_params=None)`
-    Predict responses for new observations using pre-built design matrices.
-    The ``z`` argument accepts a full ``(n_new, q)`` tensor, a list of
-    design blocks (one per random-effect term), or a dictionary keyed by
-    term name. Terms omitted from a dictionary contribute zero. If
-    ``z=None``, predictions use only the fixed effects, giving the
-    population-level predictions.
+    Call ``optimize`` first so that the model can use the training data
+    to estimate the fixed effects and predict the random effects.
 
-    The random-effect predictions use BLUPs computed from the stored
-    training data, so ``optimize`` must have been called. Construct the
-    design matrices using the same column order as the training data.
-    ``DummyMatrix.transform`` encodes new factor levels against the
-    training columns. A single new observation should be supplied as a
-    one-row batch.
+    Supply one row of ``x`` per new observation, with the columns in the
+    same order as in the training design. For one observation, supply
+    a matrix with one row. With ``z=None``, the prediction uses only
+    fixed effects.
+
+    To include random effects, supply ``z`` as an ``(n_new, q)`` tensor,
+    a list of matrices in model order or a dictionary keyed by term
+    name. Terms you leave out of the dictionary contribute zero.
+    Use ``DummyMatrix.transform`` to encode new group labels in the
+    original column order. An unseen group gets a row of zeros.
 
 .. jupyter-execute::
 

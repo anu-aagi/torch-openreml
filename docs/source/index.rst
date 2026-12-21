@@ -58,37 +58,32 @@
 Overview
 --------
 
-**torch-openreml** fits linear mixed-effects models using the Average Information REML
-(AI-REML) algorithm on a PyTorch backend. It supports flexible specification of covariance
-structures through a modular system of matrices and operators, along with automatic or manual
-gradients and optional parameter transformations for constrained estimation.
+**torch-openreml** fits linear mixed models in PyTorch. It estimates variance
+components by restricted maximum likelihood (REML) using the average
+information algorithm (AI-REML).
 
-Unlike traditional mixed-model software, it does not provide a formula interface. Instead,
-users define the fixed- and random-effects design matrices and covariance
-structures directly in code. The library is focused purely on the computational and optimization
-backend rather than model specification syntax.
+Choose how to describe your model based on the data you have.
+
+* **Start with a DataFrame.** Use the :doc:`formula interface <api/formula>`
+  to name the response, predictors and groups. For example,
+  ``yield ~ rep + (1 | gen)`` fits a fixed effect for replicate and a random
+  intercept for each genotype.
+* **Start with matrices.** Use :class:`~torch_openreml.MixedModelREML` to
+  supply your own design matrices and specify how the random effects and
+  residuals vary. The example below uses this approach.
 
 Features
 --------
 
-- **Torch-based backend**:
-
-Built on PyTorch, supporting execution on CPU, GPU, and other available accelerators.
-
-- **AI-REML estimation engine**
-
-Variance component estimation using average information restricted maximum likelihood (AI-REML), with a Newton-type scoring method, Armijo backtracking, and a gradient fallback.
-
-- **Extensible covariance structure**
-
-Composable covariance structures and operators from built-in and user-defined components.
-
-- **Hybrid differentiation support**
-
-Support automatic differentiation and manually specified gradients.
-
-- **Composable parameter transformations**
-Configurable, chainable transformation pipelines for flexible parameterization.
+* **Covariance structures.** Combine built-in matrices and operators, or
+  define a custom matrix with a Python function or a PyTorch module.
+* **Parameter constraints.** Apply transforms to keep variances positive
+  or correlations within a valid range.
+* **Derivatives.** Use PyTorch's automatic differentiation or supply
+  analytical derivatives for your matrices.
+* **Fitting.** The optimiser uses a line search to choose the step length
+  at each iteration. If the search fails, it takes a small gradient step.
+* **Hardware.** Run models on a CPU, GPU or another supported PyTorch device.
 
 Installation
 ------------
@@ -97,7 +92,8 @@ Installation
 
    pip install torch-openreml
 
-**Dependencies:** ``torch``, ``pandas``, ``tqdm`` (Python 3.12).
+The package requires Python 3.10 or later and depends on ``torch``,
+``pandas`` and ``tqdm``.
 
 Getting Started
 ---------------
@@ -105,13 +101,20 @@ Getting Started
 Dataset
 ~~~~~~~
 
-To illustrate a quick start with the library, we begin by fitting a mixed-effects model using
-the ``john_alpha`` dataset. This dataset contains field trial data from a resolvable alpha lattice design
-conducted at Craibstone near Aberdeen.
+How much does oat yield vary between genotypes after accounting for
+differences between replicates and blocks? We'll use the
+:doc:`john_alpha field trial <api/example_data>` to answer this question.
+The trial took place at Craibstone near Aberdeen and used a resolvable
+alpha lattice design.
 
-It consists of 72 observations and 7 variables. In this example, we use ``yield`` (dry matter yield) as the
-response variable, and ``rep`` (replicate identifier), ``block`` (incomplete block within replicate),
-and ``gen`` (genotype or variety identifier) as covariates.
+Each of the 72 rows represents one plot. The trial has 24 genotypes,
+each grown once in each of three replicates. Each replicate contains
+six blocks of four plots. We use four of the seven columns.
+
+* ``yield`` is the dry matter yield of the plot.
+* ``rep`` identifies the replicate.
+* ``block`` identifies the block within that replicate.
+* ``gen`` identifies the genotype grown on the plot.
 
 
 .. jupyter-execute::
@@ -120,33 +123,44 @@ and ``gen`` (genotype or variety identifier) as covariates.
     import torch_openreml
     print(torch_openreml.example_data.john_alpha)
 
-Model Specification
-~~~~~~~~~~~~~~~~~~~
+Specify the model
+~~~~~~~~~~~~~~~~~
 
-The model includes an intercept, a single categorical fixed effect (``rep``), a random intercept for ``gen``, and a random interaction effect between ``rep`` and ``block``.
+We fit a common intercept and a fixed effect for replicate. Each
+genotype has its own random intercept, as does each block within a
+replicate. For example, block B1 in replicate R1 and block B1 in
+replicate R2 are different groups.
 
-The model is specified as:
+In formula notation, the model is ``yield ~ rep + (1 | gen) + (1 | rep:block)``.
+In matrix notation, the yield vector is
 
 .. math::
 
     \mathbf{y} = \mathbf{X}\boldsymbol{\beta} + \mathbf{Z}(\boldsymbol{\theta})\mathbf{b} + \boldsymbol{\varepsilon}
 
-with marginal covariance structure:
+The fixed effects describe differences between replicates. The random
+effects account for variation between genotypes and between blocks.
+Together with the residuals, they give the marginal covariance
 
 .. math::
 
     \mathrm{Var}(\mathbf{y}) = \mathbf{V}(\boldsymbol{\theta}) = \mathbf{Z}(\boldsymbol{\theta})\mathbf{G}(\boldsymbol{\theta})\mathbf{Z}(\boldsymbol{\theta})^\top + \mathbf{R}(\boldsymbol{\theta})
 
-and distributional assumptions:
+We assume the random effects and residuals are independent and normally
+distributed with mean zero.
 
 .. math::
 
     \mathbf{b} \sim \mathcal{N}(\mathbf{0}, \mathbf{G}(\boldsymbol{\theta})), \quad
     \boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{R}(\boldsymbol{\theta}))
 
-A design may be a fixed tensor, as in the present model, or a parameterised :py:class:`Matrix <torch_openreml.covariance.Matrix>` whose free parameters are part of :math:`\boldsymbol{\theta}`.
+In this example the group labels determine the design matrix
+:math:`\mathbf{Z}`. In other models, a :py:class:`Matrix <torch_openreml.covariance.Matrix>`
+can have free parameters of its own. The optimiser estimates these
+parameters along with the covariance parameters in :math:`\boldsymbol{\theta}`.
 
-For the present model, which includes two random intercept components and their interaction, the covariance contribution from the random effects is expressed as:
+The two random effects are independent, so their contributions to
+the covariance of yield add together.
 
 .. math::
 
@@ -156,12 +170,16 @@ For the present model, which includes two random intercept components and their 
     \left(\mathbf{G}_{rep} \otimes \mathbf{G}_{block}\right)
     \mathbf{Z}_{rep:block}^\top
 
-where :math:`\mathbf{G}_{rep} = \mathbf{I}` is fixed as the identity matrix for identifiability.
+We set :math:`\mathbf{G}_{rep} = \mathbf{I}` so that
+:math:`\mathbf{G}_{block}` alone determines the variance of the block
+effects. Estimating a scale for both matrices would leave the two
+scales indistinguishable in their Kronecker product.
 
 Import modules
 ~~~~~~~~~~~~~~
 
-We begin by importing the required modules.
+The example uses the trial data, PyTorch and a few matrix classes from
+``torch_openreml.covariance``.
 
 .. jupyter-execute::
 
@@ -171,16 +189,35 @@ We begin by importing the required modules.
     from torch_openreml.covariance import DummyMatrix, IdentityMatrix, ScalarMatrix, KroneckerProduct, Augment
     from torch_openreml.example_data import john_alpha
 
-Covariance Builder
-~~~~~~~~~~~~~~~~~~
+Build the design and covariance matrices
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Next, we construct :math:`\mathbf{y}`, :math:`\mathbf{X}`, and the components required to define :math:`\mathbf{V}`. Both :math:`\mathbf{y}` and :math:`\mathbf{X}` are represented as torch tensors. The :py:class:`DummyMatrix <torch_openreml.covariance.DummyMatrix>` class serves as a matrix builder: it constructs the dummy matrix upon evaluation and accepts either `pandas.Series` or lists of strings as input. The argument ``drop_first=True`` removes the first column of the dummy matrix to avoid redundancy, as an intercept term is already included.
+Each entry of :math:`\mathbf{y}` is the yield of one plot. The corresponding
+row of :math:`\mathbf{X}` describes its replicate. The first column of
+:math:`\mathbf{X}` contains ones for the intercept.
+:py:class:`DummyMatrix <torch_openreml.covariance.DummyMatrix>` creates
+one indicator column per replicate from a pandas Series or list of labels.
+With ``drop_first=True``, R1 becomes the reference replicate. The two
+remaining columns identify plots in R2 and R3.
 
-The classes :py:class:`ScalarMatrix <torch_openreml.covariance.ScalarMatrix>` and :py:class:`IdentityMatrix <torch_openreml.covariance.IdentityMatrix>` are also matrix builders, parameterized by the required matrix dimension. The dimension may be given as an integer, or directly as the grouping factor itself, in which case the number of distinct values defines the dimension.
+For the random effects, the same labels serve two purposes.
+``DummyMatrix(gen)`` has 72 rows, one per plot, and 24 columns, one per
+genotype. :py:class:`ScalarMatrix <torch_openreml.covariance.ScalarMatrix>`
+counts the distinct genotypes, so ``ScalarMatrix(gen)`` builds a
+:math:`24 \times 24` covariance matrix with one shared variance.
+Both ``ScalarMatrix`` and :py:class:`IdentityMatrix <torch_openreml.covariance.IdentityMatrix>`
+also accept an integer size.
 
-Each random-effect term is specified directly as a ``(design, covariance)`` pair. The first term is named ``genotype``, with design :py:class:`DummyMatrix <torch_openreml.covariance.DummyMatrix>` and covariance :py:class:`ScalarMatrix <torch_openreml.covariance.ScalarMatrix>`. The second is named ``replicate_block`` and models the replicate-by-block interaction, whose covariance uses :py:class:`KroneckerProduct <torch_openreml.covariance.KroneckerProduct>` for :math:`\mathbf{G}_{rep} \otimes \mathbf{G}_{block}`. The residual covariance :math:`\mathbf{R}` is supplied separately.
+Each random term is a ``(design, covariance)`` pair. We name the first
+pair ``genotype`` and the second ``replicate_block``. The second design
+has one column for each of the 18 replicate and block combinations.
+:py:class:`KroneckerProduct <torch_openreml.covariance.KroneckerProduct>`
+repeats the same block covariance across the three replicates.
 
-:py:class:`MixedModelREML <torch_openreml.MixedModelREML>` combines the terms into the marginal covariance internally:
+:py:class:`MixedModelREML <torch_openreml.MixedModelREML>` joins the
+designs side by side and places the two covariance matrices along the
+diagonal of :math:`\mathbf{G}`. Adding the residual covariance
+:math:`\mathbf{R}` gives
 
 .. math::
 
@@ -202,7 +239,8 @@ with :math:`\mathbf{G}_{rep} = \mathbf{I}`,
 :math:`\mathbf{G}_{block} = \sigma^2_{block}\mathbf{I}`,
 and :math:`\mathbf{R} = \sigma^2_{\varepsilon}\mathbf{I}`.
 
-The model parameters are defined as:
+The optimiser estimates three log standard deviations, one each for
+genotypes, blocks within replicates and residuals.
 
 .. math::
 
@@ -213,7 +251,8 @@ The model parameters are defined as:
     \log(\sigma_{\varepsilon})
     \end{bmatrix}
 
-The logarithmic parameterization ensures that the variance components remain positive during optimization.
+For each value :math:`\theta`, the model uses :math:`e^{2\theta}` as the
+variance. This keeps the variance positive throughout the fit.
 
 .. jupyter-execute::
 
@@ -225,10 +264,12 @@ The logarithmic parameterization ensures that the variance components remain pos
     y = torch.tensor(john_alpha["yield"].values)
     X = Augment(torch.ones(n, 1), DummyMatrix(rep, drop_first=True))()
 
-MixedModelREML Optimizer
-~~~~~~~~~~~~~~~~~~~~~~~~
+Fit the model
+~~~~~~~~~~~~~
 
-Once the random-effect terms have been specified, they are passed to :py:class:`MixedModelREML <torch_openreml.MixedModelREML>` as ``(design, covariance)`` pairs, and the residual covariance is supplied with the keyword ``R =``:
+Pass the two named pairs to :py:class:`MixedModelREML <torch_openreml.MixedModelREML>`.
+Use ``R=ScalarMatrix(n)`` for independent residuals with a common variance
+across all 72 plots.
 
 .. jupyter-execute::
 
@@ -241,15 +282,22 @@ Once the random-effect terms have been specified, they are passed to :py:class:`
         R = ScalarMatrix(n)
     )
 
-Printing the model shows the marginal covariance it assembles from those terms:
+Print the model to see how the terms combine to form the marginal covariance.
 
 .. jupyter-execute::
 
     print(reml)
 
-The :py:meth:`optimize <torch_openreml.MixedModelREML.optimize>` method is then called with :math:`\mathbf{y}`, :math:`\mathbf{X}`, and an initial value for :math:`\boldsymbol{\theta}` (set to zeros in this example). The `verbose` argument controls the level of diagnostic output. The response and design are stored on the model, so the post-estimation methods below can be called without repeating them.
+Call :py:meth:`optimize <torch_openreml.MixedModelREML.optimize>` with
+the yield vector and the fixed-effect design. Starting all three log
+standard deviations at zero gives each variance an initial value of one.
+Set ``verbose=1`` to print the progress of each iteration.
 
-Because the optimization is performed on the transformed parameter scale, the estimated parameters can be mapped back to variance components using :py:meth:`build_params <torch_openreml.MixedModelREML.build_params>`. The resulting values correspond to the variance components associated with the parameter names stored in :py:attr:`free_param_names <torch_openreml.covariance.Matrix.free_param_names>`.
+The returned names and estimates follow the order in
+:py:attr:`free_param_names <torch_openreml.covariance.Matrix.free_param_names>`.
+Use :py:meth:`build_params <torch_openreml.MixedModelREML.build_params>` to
+convert the estimates to variances. The model stores ``y`` and ``X``, so
+you can reuse the fit for the calculations below.
 
 .. jupyter-execute::
 
@@ -258,26 +306,32 @@ Because the optimization is performed on the transformed parameter scale, the es
     print(free_params)
     print(reml.build_params(free_params))
 
-BLUE
-~~~~
+Estimate the fixed effects (BLUE)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-With the variance components estimated, the fixed effects follow from generalized least squares, the best linear unbiased estimate (BLUE):
+Given the fitted covariance, generalised least squares gives the best
+linear unbiased estimates (BLUEs) of the fixed effects.
 
 .. math::
 
     \hat{\boldsymbol{\beta}} = \left(\mathbf{X}^\top \mathbf{V}^{-1} \mathbf{X}\right)^{-1} \mathbf{X}^\top \mathbf{V}^{-1} \mathbf{y}
 
-The :py:meth:`blue <torch_openreml.MixedModelREML.blue>` method uses the stored :math:`\mathbf{y}` and :math:`\mathbf{X}` together with the fitted parameter vector, and evaluates :math:`\mathbf{V}` at those parameters internally:
+Call :py:meth:`blue <torch_openreml.MixedModelREML.blue>` to get three
+estimates in the same order as the columns of ``X``. The first is the
+estimated mean yield for R1. The next two are the differences in mean
+yield between R2 and R1, and between R3 and R1.
 
 .. jupyter-execute::
 
     beta_hat = reml.blue()
     print(beta_hat)
 
-BLUP
-~~~~
+Predict the random effects (BLUP)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Once the variance components have been estimated, the random effects can be predicted using the best linear unbiased predictor (BLUP):
+To predict the random effects, first subtract the fitted replicate
+means from the observed yields. The resulting marginal residuals
+:math:`\hat{\mathbf{e}}` enter the best linear unbiased predictor (BLUP).
 
 .. math::
 
@@ -285,14 +339,19 @@ Once the variance components have been estimated, the random effects can be pred
     \qquad
     \hat{\mathbf{e}} = \mathbf{y} - \mathbf{X}\hat{\boldsymbol{\beta}}
 
-Here, :math:`\mathbf{Z}` and :math:`\mathbf{G}` are assembled internally from the per-term design and covariance blocks. The :py:meth:`blup <torch_openreml.MixedModelREML.blup>` method returns a prediction for each random-effect level. In this example, the predictions correspond to the 24 genotypes followed by the 18 replicate-by-block combinations:
+:py:meth:`blup <torch_openreml.MixedModelREML.blup>` returns one vector.
+The first 24 entries are the predicted genotype effects. The next 18
+are the predicted effects of blocks within replicates.
 
 .. jupyter-execute::
 
     b_hat = reml.blup()
     b_hat
 
-:py:meth:`blup_per_term <torch_openreml.MixedModelREML.blup_per_term>` splits the same predictions by random-effect term, returning a dict keyed by the term names supplied to the constructor. The random intercepts for ``genotype`` are then:
+Use :py:meth:`blup_per_term <torch_openreml.MixedModelREML.blup_per_term>`
+to retrieve predictions by the names you supplied when building the
+model. A positive genotype effect means that the genotype's predicted
+yield is above the fitted mean for the same replicate and block.
 
 .. jupyter-execute::
 
@@ -310,7 +369,7 @@ Documentation
      - Description
 
    * - :ref:`vig`
-     - Vignettes
+     - Worked examples, from random intercepts to custom covariance models.
 
    * - :ref:`tech`
      - Model formulation, REML and ML theory, score and AI matrix derivations.

@@ -32,6 +32,8 @@ autodoc_default_options = {
 autosummary_generate = True
 autodoc_member_order = 'bysource'
 autoclass_content = 'both'
+# Autodoc already registers annotated dataclass fields as attributes.
+napoleon_use_ivar = True
 
 
 # -- Options for HTML output -------------------------------------------------

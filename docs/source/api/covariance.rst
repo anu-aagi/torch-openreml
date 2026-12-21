@@ -1,6 +1,11 @@
 Covariance
 ==========
 
+Choose a matrix to describe how observations or random effects vary.
+For example, use ``ScalarMatrix`` for independent effects with a shared
+variance, or ``AR1Matrix`` when the correlation depends on the distance
+between successive observations. See :ref:`vig_matrix` for worked examples.
+
 .. autosummary::
    :toctree: ../generated
 

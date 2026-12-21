@@ -4,77 +4,80 @@ Changelog
 1.1.0 (2026-12-15)
 ------------------
 
-An example-data, documentation and covariance-system release.
+This release adds wheat marker data, support for covariance matrices
+defined by PyTorch modules and more ways to reuse Cholesky factors.
+It also expands the worked examples.
 
 New features
 ~~~~~~~~~~~~
 
 * ``torch_openreml.example_data.load_wheat_marker_100`` loads
-  ``wheat_marker_100.csv``, a matrix of 100 genotypes by 17,114 markers. The
-  allele scores are coded ``(AA, AB, BB) = (1, 0, -1)``, the continuous imputed
-  values are kept alongside them, and every cell lies in ``[-1, 1]`` with no
-  missing entries, so the matrix multiplies directly into the VanRaden kernels
-  :math:`K_1 = ZZ^\top / d` and :math:`K_2 = K_1 \odot K_1` used by the kernel
-  vignette. The data are redistributed under CC BY 4.0, with the attribution
-  and the list of modifications on the Example Datasets page.
-* ``ModuleMatrix``, a ``Matrix`` backed by a ``torch.nn.Module``, exported from
-  ``torch_openreml.covariance``. The module's parameters are flattened in
-  ``named_parameters()`` order, row-major within each parameter, and become the
-  matrix's parameters under the names ``name.i``; the module's current values
-  are taken as the parameter defaults. Evaluation runs the module through
-  ``torch.func.functional_call`` with the flat parameters substituted, so
-  the computation stays functional and ``grad()`` can differentiate it
-  automatically. ``param_specs`` may override ``fixed``, ``default`` and
-  ``trans`` for single flattened names, tied parameters count once in the
-  parameter vector while all aliases receive the same tensor view, and
-  ``load_state_dict`` writes a flat parameter vector, a parameter dictionary or
-  a module state-dict-shaped mapping back into the module. The wrapped module
-  is exposed as ``.module``. The forward must return a 2-D tensor and be
-  functionally pure for automatic differentiation (no ``.item()``, data-dependent
-  Python branching or in-place mutation). Dtype and device follow the usual
-  matrix rules: the parameters set it, registered buffers and tensor leaves in
-  the stored inputs and forward keywords are cast to follow, and the returned
-  matrix is cast too.
-* ``Matrix.manual_cholesky``, an opt-in closed-form Cholesky hook alongside
-  ``manual_inverse``. The base class raises ``NotImplementedError`` and points
-  to ``torch.linalg.cholesky(self(free_params))``, so a matrix without a closed
-  form fails loudly. Concrete implementations exist for ``ScalarMatrix``,
-  ``IdentityMatrix``, ``DiagonalMatrix``, ``EquicorrelationMatrix``,
-  ``AR1Matrix``, ``CompoundSymmetricMatrix``, ``Adapter`` and ``KnownMatrix``;
-  ``Adapter`` forwards its mapped parameters to its adaptee, and
-  ``KnownMatrix`` stores the factor computed at construction (when the matrix is
-  square and positive definite) and only casts it on request.
-* ``Operator.operands_manual_cholesky``, the operator counterpart of
-  ``operands_manual_inverse``: it splits the free parameters per operand and
-  collects each operand's lower-triangular factor, casting and factoring fixed
-  tensor operands. ``BlockDiagonal``, ``KroneckerProduct`` and ``Transpose``
-  compose their operands' factors into their own ``manual_cholesky`` (block
-  diagonal, Kronecker product and the forwarded factor, respectively) without
-  factorising the composite densely.
+  ``wheat_marker_100.csv`` with 100 genotypes and 17,114 markers.
+  The file preserves the original allele scores ``(AA, AB, BB) = (1, 0, -1)``
+  and continuous imputed values. All scores lie in ``[-1, 1]`` and none
+  are missing. The kernel vignette converts the scores to dosages and
+  centres them before computing :math:`K_1 = ZZ^\top / d` and
+  :math:`K_2 = K_1 \odot K_1`. See :doc:`api/example_data` for the
+  CC BY 4.0 attribution and list of modifications.
+* ``ModuleMatrix`` lets a ``torch.nn.Module`` define a covariance matrix.
+  Import it from ``torch_openreml.covariance`` and access the wrapped
+  module through ``.module``. The module's current weights provide the
+  starting values.
+
+  Parameters follow ``named_parameters()`` order. Each tensor is flattened
+  in row-major order and its entries receive names of the form ``name.i``.
+  Use ``param_specs`` to override ``fixed``, ``default`` or ``trans`` for
+  individual entries. Tied parameters appear once in the parameter vector.
+  All aliases receive the same tensor view.
+
+  The matrix uses ``torch.func.functional_call`` so ``grad()`` can differentiate
+  the output automatically. The module's ``forward`` method must return a
+  two-dimensional tensor. Avoid ``.item()``, Python branches that depend
+  on tensor values and in-place changes to module state. The parameters
+  determine the output data type and device. Registered buffers and tensor
+  inputs, including keyword arguments, are converted as needed.
+
+  Use ``load_state_dict`` to write values back to the module. It accepts
+  a flat parameter vector, a parameter dictionary or a mapping with the
+  module's state dictionary keys.
+* ``Matrix.manual_cholesky`` returns a lower-triangular Cholesky factor
+  when the matrix class provides one. The base method raises
+  ``NotImplementedError`` and suggests ``torch.linalg.cholesky(self(free_params))``.
+
+  Implementations are available for ``ScalarMatrix``, ``IdentityMatrix``,
+  ``DiagonalMatrix``, ``EquicorrelationMatrix``, ``AR1Matrix``,
+  ``CompoundSymmetricMatrix``, ``Adapter`` and ``KnownMatrix``.
+  ``Adapter`` passes the mapped parameters to the wrapped matrix.
+  For a square positive-definite input, ``KnownMatrix`` computes the
+  factor once at construction and converts it on request.
+* ``Operator.operands_manual_cholesky`` splits the free parameters among
+  the operands and collects their Cholesky factors. It converts and
+  factors fixed tensors directly. ``BlockDiagonal``, ``KroneckerProduct``
+  and ``Transpose`` use these factors to obtain the factor of the full
+  matrix without a separate dense factorisation.
 * ``Operator.allow_operand_inverse_fallback`` and
-  ``Operator.allow_operand_cholesky_fallback``, per-operator opt-ins for a dense
-  fallback on a direct ``Matrix`` operand whose manual method raises. Both
-  default to ``False`` on the base operator; the inverse fallback is enabled by
-  ``BlockDiagonal``, ``KroneckerProduct``, ``Product`` and ``Transpose``, and
-  the Cholesky fallback by ``BlockDiagonal``, ``KroneckerProduct`` and
-  ``Transpose``. When enabled, a failing ``manual_inverse`` or
-  ``manual_cholesky`` of a ``Matrix`` operand falls back to building and
-  inverting or factorising that operand densely, while the composite is still
-  assembled from the per-operand results; when disabled, or when the dense
-  fallback itself fails, ``NotImplementedError`` is raised naming the numeric
-  alternative. Any exception from an operand's manual method, not only
-  ``NotImplementedError``, is reported as ``NotImplementedError``.
-* ``CForm`` now consumes closed-form Cholesky factors. ``preprocess_input``
-  requests ``manual_cholesky`` for ``G`` and ``R`` when the matching inverse is
-  missing or the log-determinant is needed, and returns the factors under the
-  ``g_chol`` and ``r_chol`` keys (``None`` when unavailable). ``ai_step`` forwards
-  ``require_loglik`` to it, so the factors are not requested when only the score
-  and information matrix are wanted and the inverses exist. ``loglik_from_tensors``,
-  ``c_inverse_blocks_from_tensors`` and ``ai_step_from_tensors`` accept the
-  ``g_chol`` and ``r_chol`` keywords and use them for the log-determinant and,
-  when needed, the inverse instead of factorising the dense matrix; the
-  ``1e-6 * I`` residual ridge is added only when neither a closed-form inverse
-  nor a factor is available.
+  ``Operator.allow_operand_cholesky_fallback`` control whether an operator
+  can use a dense calculation if an operand's manual method raises an
+  exception. Both default to ``False`` on the base class.
+
+  ``BlockDiagonal``, ``KroneckerProduct`` and ``Transpose`` enable both
+  options. ``Product`` enables the inverse option. The fallback applies
+  only to the affected operand. If the fallback is disabled or also
+  fails, the helper reports ``NotImplementedError`` and suggests a
+  numerical alternative, regardless of the original exception.
+* ``CForm`` now reuses Cholesky factors. ``preprocess_input`` requests a
+  factor for ``G`` or ``R`` when the corresponding inverse is unavailable
+  or the calculation needs a log-determinant. The result contains
+  ``g_chol`` and ``r_chol``, with ``None`` for unavailable factors.
+  ``ai_step`` passes on ``require_loglik``, so it can skip both requests
+  when both inverses are available and only the score and information
+  matrix are needed.
+
+  ``loglik_from_tensors``, ``c_inverse_blocks_from_tensors`` and
+  ``ai_step_from_tensors`` accept the same two keywords and reuse the
+  factors for log-determinants and inverses as needed. The calculation
+  adds ``1e-6 * I`` to the residual covariance only when neither a
+  closed-form inverse nor a factor is available.
 
 Bug fixes
 ~~~~~~~~~
@@ -127,30 +130,27 @@ Testing
 1.0.0 (2026-11-20)
 ------------------
 
-This is the first stable release, and it follows ``0.4.0-alpha`` directly. The
-jump to 1.0.0 marks that the interface below — ``MixedModelREML`` together with
-the ``methods`` backends — is the shape the package intends to keep: later
-releases stay backward compatible with it, and breaking changes are reserved
-for a major version.
+Version 1.0.0 is the first stable release and follows ``0.4.0-alpha``.
+It establishes ``MixedModelREML`` and the numerical methods in ``methods``
+as the stable interface. Subsequent releases in the same major version
+will maintain backward compatibility.
 
 Breaking changes
 ~~~~~~~~~~~~~~~~
 
-* ``MarginalREML`` has been removed, and ``torch_openreml.marginal_reml`` no
-  longer exists. Its replacement is
-  :class:`~torch_openreml.mixed_model_reml.MixedModelREML`, which takes one or
-  more random-effect ``(design, covariance)`` terms and a keyword ``R`` for the
-  residual covariance, builds :math:`V = R + Z G Z^\top` with
-  :class:`~torch_openreml.covariance.operator_marginal_covariance.MarginalCovariance`,
-  and selects a numerical backend instead of taking a single ``v`` matrix.
-  Code that passed ``v`` to ``MarginalREML`` must be rewritten in this form;
-  the post-estimation functions in ``torch_openreml.post`` are unchanged.
-* ``Operator.call_tree`` is now ``Operator.tree``. It and
-  ``Operator.grad_tree`` each return a single dict now, rather than a pair of
-  dicts: ``tree`` maps a path to the matrix the node evaluated to, and
-  ``grad_tree`` to that node's ``(grad, grad_names)`` pair. The per-node
-  parameter slices they used to return alongside moved to
-  ``free_param_tree``.
+* ``MarginalREML`` and ``torch_openreml.marginal_reml`` have been removed.
+  Migrate to :class:`~torch_openreml.mixed_model_reml.MixedModelREML`.
+  Replace the single ``v`` argument with ``(design, covariance)`` pairs
+  for the random terms and ``R`` for the residual covariance. The model
+  selects a numerical method and uses
+  :class:`~torch_openreml.covariance.operator_marginal_covariance.MarginalCovariance`
+  to build :math:`V = R + Z G Z^\top`. The functions in
+  ``torch_openreml.post`` are unchanged.
+* ``Operator.call_tree`` is now ``Operator.tree``. Both ``tree`` and
+  ``grad_tree`` now return a single dictionary. For each path, ``tree``
+  gives the evaluated matrix and ``grad_tree`` gives the pair
+  ``(grad, grad_names)``. Use ``free_param_tree`` to retrieve the
+  parameters passed to each node.
 
 Changes
 ~~~~~~~

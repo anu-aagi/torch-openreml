@@ -1,8 +1,9 @@
 For R Users
 ===========
 
-torch-openreml can be used in R through the ``reticulate`` package.
-We recommend installing torch-openreml inside a dedicated conda environment.
+Use the R package ``reticulate`` to call torch-openreml from R. The
+example below uses a dedicated conda environment and the ``john.alpha``
+dataset from the R package ``agridat``.
 
 Installation
 ------------
@@ -20,6 +21,12 @@ You can skip this step if conda is already installed on your system.
 
 2. Create a Conda Environment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. warning::
+
+   The code below removes any existing environment named ``torch-openreml``
+   before creating a new one. To keep an existing environment, skip this
+   step or choose a different name throughout the example.
 
 .. code-block:: R
 
@@ -43,11 +50,14 @@ You can skip this step if conda is already installed on your system.
 Usage
 -----
 
-The following example mirrors the Getting Started example.
-In R, it is often more convenient to construct design matrices directly
-using ``model.matrix()``.
-As in Python, a matrix dimension may be given as the grouping factor itself,
-whose distinct values define the dimension.
+This example fits the same oat yield model as the :ref:`Getting Started
+guide <home>`. Use R's ``model.matrix()`` to build the design matrices,
+then convert them to PyTorch tensors. Keep the plots in the same order
+in the response vector and all three design matrices.
+
+The genotype design has one row per plot and one column per genotype.
+Passing ``data$gen`` to ``ScalarMatrix`` gives a covariance matrix with
+one row and column per distinct genotype.
 
 .. code-block:: R
 
@@ -87,33 +97,36 @@ whose distinct values define the dimension.
     )
     print(reml)
 
-Printing the model shows the marginal covariance it assembles from those terms.
-The ``optimize`` method is then called with ``y``, ``X``, and an initial value for the
-covariance parameters (zeros in this example), and the estimated parameters are mapped
-back to variance components using ``build_params()``:
+Print the model to inspect its covariance structure. Then call
+``optimize()`` to estimate the genotype, block and residual variances.
+The three starting values are log standard deviations, so each zero
+corresponds to an initial variance of one. Use ``build_params()`` to
+convert the fitted values to variances.
 
 .. code-block:: R
 
     result <- reml$optimize(y, X, torch$zeros(3L), verbose = 1L)
     print(py_to_r(reml$build_params()$numpy()))
 
-The fixed effects follow from generalized least squares, the best linear unbiased estimate (BLUE):
+Use ``blue()`` to estimate the fixed effects by generalised least squares.
+The estimates follow the column order of ``X``.
 
 .. code-block:: R
 
     print(py_to_r(reml$blue(y, X)$numpy()))
 
-The random effects are predicted with the best linear unbiased predictor (BLUP), one value per
-random-effect level. In this example the predictions correspond to the 24 genotypes followed by
-the 18 replicate-by-block combinations:
+Use ``blup()`` to predict the random effects. The first 24 values are
+the genotype effects. The next 18 are the effects of blocks within
+replicates.
 
 .. code-block:: R
 
     print(py_to_r(reml$blup(y, X)$numpy()))
 
-:py:meth:`blup_per_term <torch_openreml.MixedModelREML.blup_per_term>` splits the same
-predictions by random-effect term, returning a dict keyed by the term names supplied to the
-constructor. The random intercepts for ``gen`` are then:
+To see just the genotype effects, use
+:py:meth:`blup_per_term <torch_openreml.MixedModelREML.blup_per_term>`
+with the name ``genotype``. The columns of ``Z_gen`` follow the factor
+levels of ``data$gen``, so we can use those levels to label the predictions.
 
 .. code-block:: R
 

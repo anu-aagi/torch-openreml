@@ -1,6 +1,11 @@
 Operators
 =========
 
+Operators combine matrices into a larger design or covariance structure.
+For example, ``Augment`` joins designs side by side, while ``BlockDiagonal``
+combines the covariance matrices of independent random terms.
+See :ref:`vig_operator` for examples.
+
 .. autosummary::
    :toctree: ../generated
 

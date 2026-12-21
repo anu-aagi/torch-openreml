@@ -1,9 +1,13 @@
 REML methods
 ============
 
-Numerical methods for evaluating the REML score and average-information
-matrix. These classes can also be passed directly as ``method`` arguments to
-:class:`torch_openreml.MixedModelREML`.
+These methods compute the REML score and the average information matrix.
+``CForm`` uses the mixed-model equations. ``Marginal`` works directly with
+the covariance of the observations.
+
+By default, :class:`torch_openreml.MixedModelREML` chooses a method for
+you. To configure a method yourself, pass an instance to ``method``,
+for example ``method=Marginal(trace_approx="auto")``.
 
 .. autosummary::
    :toctree: ../generated
