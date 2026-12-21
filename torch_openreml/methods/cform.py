@@ -1,4 +1,4 @@
-r"""C-form REML score and average information for one random effect.
+r"""Compute the REML score and average information from the mixed-model equations.
 
 This module implements the C-form of the average-information (AI)
 REML algorithm for the linear mixed model
@@ -13,9 +13,11 @@ REML algorithm for the linear mixed model
     \symbf{\epsilon} \sim N(\symbf{0}, \symbf{R}),
 
 where :math:`\symbf{X}` is the fixed-effect design matrix,
-:math:`\symbf{Z}` is the incidence matrix for a single random-effect
-block, and :math:`\symbf{G}` and :math:`\symbf{R}` are the corresponding
-covariance matrices.
+:math:`\symbf{Z}` is the random-effect design, and :math:`\symbf{G}`
+and :math:`\symbf{R}` are the random-effect and residual covariances.
+For several random terms, :class:`~torch_openreml.MixedModelREML`
+joins their designs by columns and combines their covariances into
+one block-diagonal matrix.
 
 The C-form works with the combined design matrix and coefficient matrix
 
@@ -84,32 +86,28 @@ from torch_openreml.covariance import Matrix
 
 
 class CForm:
-    r"""C-form REML score and AI for one random-effect block.
+    r"""Evaluate REML using the mixed-model coefficient matrix.
 
-    The class is stateless.  :meth:`ai_step` is the model-aware entry point:
-    it extracts :math:`\symbf{Z}`, :math:`\symbf{G}`, :math:`\symbf{R}` and
-    their derivatives from the model, applies the residual jitter rule, and
-    evaluates the score, AI matrix and optional restricted log-likelihood.
+    Use :meth:`ai_step` with a model to compute the score, average
+    information (AI) matrix and optional restricted log-likelihood.
+    The model supplies the combined random-effect design, the random-effect
+    covariance and the residual covariance.
 
-    :meth:`preprocess_input` exposes that extraction separately and returns a
-    dictionary of tensors.  :meth:`ai_step_from_tensors` is the standalone
-    tensor-level kernel; it builds :math:`\symbf{W}`,
-    :math:`\symbf{C}` and :math:`\symbf{P}` and evaluates the score and AI
-    matrix directly from ``x``, ``y``, ``z``, ``g``, ``r`` and their
-    derivatives.
+    Use :meth:`preprocess_input` to inspect the tensors and their derivatives,
+    or :meth:`ai_step_from_tensors` if you already have those tensors.
+    This class keeps no state between calls.
 
-    :meth:`c_inverse_blocks` and :meth:`c_inverse_blocks_from_tensors` return
-    the blocks of the inverse coefficient matrix :math:`\symbf{C}^{-1}`,
-    which give the fixed-effect covariance and the random-effect
-    prediction-error covariance.
+    :meth:`c_inverse_blocks` and :meth:`c_inverse_blocks_from_tensors`
+    return the blocks of :math:`\symbf{C}^{-1}`. These include the covariance
+    of the fixed-effect estimates and the covariance of the random-effect
+    prediction errors.
 
-    The implementation forms the :math:`n \times n` matrices explicitly,
-    so it is intended for problems where they fit in memory; there is no
-    sparse factorisation or matrix-free path.
+    The calculation uses dense matrices. Allow enough memory for
+    :math:`n \times n` matrices, where ``n`` is the number of observations.
     """
 
     def eligible(self, model):
-        """Whether ``model`` can use the C-form method."""
+        """Check that the model has random effects and at least one free parameter."""
         return (
             model is not None
             and model.Z is not None
