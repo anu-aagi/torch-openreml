@@ -1,15 +1,5 @@
 """
-Dummy matrix.
-
-This module provides a fixed dummy matrix for use in linear
-mixed-effects models. The matrix is constructed
-from categorical input at initialisation and has no
-trainable parameters, so only the dtype and the device of the input are
-followed.
-
-Classes:
-    DummyMatrix:
-        A fixed dummy matrix constructed from categorical data.
+Encode categorical variables as a fixed design matrix for fitting and prediction.
 """
 import warnings
 from itertools import product
@@ -20,44 +10,53 @@ from torch_openreml.covariance.matrix import Matrix
 
 class DummyMatrix(Matrix):
     r"""
-    Fixed dummy matrix constructed from categorical input.
+    Encode categorical variables as columns of a design matrix.
 
-    .. math::
-        \symbf{V} = \symbf{X}
+    With one factor, each column represents a level. With several factors,
+    each column represents a combination of levels. A row has a one in the
+    matching column and zeros elsewhere. Inspect ``colnames`` to check the
+    column order. Use :meth:`transform` to encode new observations with
+    the same columns.
 
-    where :math:`\symbf{X}` is constructed from ``*args`` at initialisation
-    and remains fixed thereafter. This matrix has no trainable parameters,
-    so :meth:`grad` always returns ``(None, [])``.
+    For example, ``DummyMatrix(["A", "B", "A"])`` has three rows, one per
+    observation, and two columns, one per group. The first and third
+    observations both belong to group A, so their rows are identical.
 
-    :meth:`__call__` follows the dtype and the device of its input; when it
-    receives none, the PyTorch default dtype and device are used.
-
-    :meth:`transform` encodes new observations onto the same columns, so a
-    model fitted with this matrix can be predicted on categorical data it
-    did not see.
+    The matrix has no free parameters, so :meth:`grad` returns ``(None, [])``.
+    Pass an empty tensor to select the output dtype and device or omit it
+    to use the PyTorch defaults.
     """
 
     def __init__(self, *args, levels=None, lex_order=True, drop_first=False, drop_empty_cols=False):
         """
-        Initialize a fixed dummy matrix from categorical input.
+        Supply one sequence of labels per factor.
 
-        Factor values are paired by position. Pandas Series indexes are
-        ignored, so supply all factors in the same observation order.
+        For example, in ``DummyMatrix(rep, block)``, the first values of
+        ``rep`` and ``block`` must describe the same plot. The same applies
+        to the second plot and every plot that follows. If you supply
+        pandas Series, their indexes are ignored.
 
         Args:
-            *args (list, tuple, or pandas.Series): One sequence of strings
-                per factor, all of the same length.
-            levels (list or tuple, optional): Levels of each list of strings.
-                Defaults to a list of sorted unique elements in each list of
-                strings.
-            lex_order (bool, optional): If ``True``, the result columns are
-                lexically ordered.
-            drop_first (bool, optional): Whether to drop the first column.
-                Defaults to ``False``.
-            drop_empty_cols (bool, optional): Whether to drop empty columns.
+            *args (list, tuple or pandas.Series): One sequence of strings
+                per factor. All sequences must have the same length and
+                list the observations in the same order.
+            levels (list or tuple, optional): One sequence of levels per factor.
+                Defaults to the sorted unique values of each factor.
+            lex_order (bool, optional): Sort level combinations alphabetically
+                by factor (default). Set to ``False`` to follow the supplied
+                level order.
+            drop_first (bool, optional): Drop the first column to use its
+                combination as a reference. Defaults to ``False``.
+            drop_empty_cols (bool, optional): Remove columns containing only
+                zeros. Defaults to ``False``.
 
         Raises:
-            TypeError: If any input is not a list, tuple or pandas Series.
+            TypeError: If a factor is not a list, tuple or pandas Series.
+            ValueError: If the factors have different lengths.
+
+        Warns:
+            RuntimeWarning: If a row contains a combination missing from
+                ``levels``. The row remains in the matrix with all entries zero.
 
         Example:
 
@@ -86,7 +85,9 @@ class DummyMatrix(Matrix):
 
         .. jupyter-execute::
 
-            mat = DummyMatrix(rep, block, levels=[["rep3", "rep1"], ["block1", "block2"]], lex_order=False)
+            # The supplied levels exclude rep2, so those rows trigger a warning.
+            levels = [["rep3", "rep1"], ["block1", "block2"]]
+            mat = DummyMatrix(rep, block, levels=levels, lex_order=False)
             print(mat())
             print(mat.colnames)
 
@@ -142,17 +143,12 @@ class DummyMatrix(Matrix):
 
     def __call__(self, free_params=None):
         """
-        Return the dummy matrix, on the dtype and device of the input.
-
-        The dummy matrix has no parameters, so ``free_params`` carries no
-        values: only its dtype and device are used. When it is omitted, the
-        PyTorch default dtype and device are used.
+        Return a copy of the design matrix for the original observations.
 
         Args:
-            free_params (torch.Tensor or dict, optional): Empty 1D parameter
-                tensor whose dtype and device are followed, or an empty
-                parameter dict. If omitted, the PyTorch default dtype and
-                device are used. Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Pass an empty
+                one-dimensional tensor to set the dtype and device. An empty
+                dictionary or ``None`` uses the PyTorch defaults.
 
         Returns:
             torch.Tensor: The fixed dummy matrix.
@@ -182,19 +178,20 @@ class DummyMatrix(Matrix):
 
     def transform(self, *args, dtype=None, device=None):
         """
-        Build the design matrix of new observations from the fixed columns.
+        Encode new observations using the original columns and their order.
 
-        The columns are the ones fixed at initialisation, in the same order:
-        no new levels are learned. Each row is encoded by joining its factor
-        values with ``"⋈"`` and matching that key against :attr:`colnames`,
-        so the arguments must follow the same positional order, and the same
-        number of factors, as at initialisation. Pandas Series indexes are
-        ignored. Row i uses the value at position i in every input.
+        If you created ``mat`` with ``DummyMatrix(rep, block)``, call
+        ``mat.transform(new_rep, new_block)``. List the new observations
+        in the same order in both inputs. Each row of the result represents
+        one new observation. The columns keep their original order even
+        if the groups appear in a different order in the new data.
 
-        A combination that does not match a column is left as an all-zero
-        row, and unlike the constructor no warning is emitted. That covers
-        unseen levels as well as the reference combination dropped by
-        ``drop_first``.
+        The method ignores pandas Series indexes. It joins each observation's
+        labels with ``"⋈"`` and looks up the result in ``colnames``.
+
+        A combination with no matching column produces an all-zero row without
+        a warning. This includes unseen levels and the reference combination
+        removed by ``drop_first``.
 
         Args:
             *args (list, tuple, or pandas.Series): Factor values of the new
@@ -227,6 +224,7 @@ class DummyMatrix(Matrix):
 
         .. jupyter-execute::
 
+            # The first row selects rep2. The new group rep3 gets a zero row.
             mat.transform(["rep2", "rep3"])
 
         .. jupyter-execute::
