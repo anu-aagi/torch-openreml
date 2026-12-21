@@ -1,12 +1,7 @@
 """
-Transpose covariance operator.
+Exchange the rows and columns of a matrix.
 
-This module provides a transpose operator for transposing a covariance
-matrix, for use in linear mixed-effects models.
-
-Classes:
-    Transpose:
-        A transpose covariance operator :math:`V = A^\\top`.
+See :class:`Transpose` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -15,15 +10,14 @@ import torch
 
 class Transpose(Operator):
     r"""
-    Transpose of a covariance matrix.
+    Exchange the rows and columns of a matrix.
 
     .. math::
         \symbf{V} = \symbf{A}^\top
 
-    If :math:`\symbf{A}` is :math:`m \times n`, the result is an
-    :math:`n \times m` matrix. The operand may be a trainable
-    :class:`~torch_openreml.covariance.matrix.Matrix` instance or a fixed
-    :class:`torch.Tensor` value.
+    An input of shape ``(m, n)`` gives a result of shape ``(n, m)``.
+    To transpose a fixed tensor, wrap it in
+    :class:`~torch_openreml.covariance.KnownMatrix` first.
     """
 
     def __init__(self, *args, **kwargs):
@@ -99,9 +93,9 @@ class Transpose(Operator):
             inverse and raises.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: The ``n x n`` inverse of the composite matrix.
@@ -152,9 +146,9 @@ class Transpose(Operator):
             raises.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Raises:
             NotImplementedError: If the operand has no closed-form Cholesky
@@ -181,8 +175,8 @@ class Transpose(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         If :math:`\\symbf{V} = \\symbf{A}^\\top`, the gradient with respect
         to :math:`\\theta_{\\symbf{A}}` is the transpose of the operand's own
