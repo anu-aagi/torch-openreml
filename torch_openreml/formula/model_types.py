@@ -15,27 +15,31 @@ class LmerSummary:
     """Store a printable REML summary and its component tables.
 
     Use :meth:`~torch_openreml.formula.FittedLmerModel.summary` to construct
-    this object. All identifiers are ordinary columns. Pandas indexes carry
-    no model information and can be omitted on export with ``index=False``.
+    this object. Use ``print(report)`` to display the summary and
+    ``report.fixed_effects`` to access the coefficient table. All identifiers
+    are ordinary columns. You can export any table with ``index=False``.
 
     Attributes:
         formula (str): Original model formula.
         fixed_effects (pandas.DataFrame): ``Coefficient``, ``Estimate``,
             ``Std. Error`` and ``t value`` for each retained coefficient.
-        random_effects (dict): Group names mapped to BLUP tables as returned
-            by :meth:`~torch_openreml.formula.FittedLmerModel.ranef`.
-            These tables are available even though the printed summary
-            omits individual predictions.
+        random_effects (dict): One table of predicted random effects per
+            grouping expression, as returned by
+            :meth:`~torch_openreml.formula.FittedLmerModel.ranef`. For example,
+            ``report.random_effects["gen"]`` gives the individual genotype
+            predictions omitted from the printed summary.
         variance_components (pandas.DataFrame): ``Group``, ``Name``,
             ``Variance`` and ``Std. Dev.``, including the residual variance.
         correlations (pandas.DataFrame): ``Group``, ``var1``, ``var2`` and
             ``Correlation`` for pairs of coefficients in the same block.
         scaled_residuals (pandas.DataFrame): Minimum, quartiles and maximum
             of conditional residuals divided by the residual standard deviation.
-        groups (dict): Observed group counts by grouping expression.
-        fit_statistics (dict): Counts of observations, omissions, fixed and
-            random coefficients and variance parameters, plus the normalised
-            restricted log-likelihood under ``restricted_log_likelihood``.
+        groups (dict): Number of distinct groups in the retained training
+            rows for each grouping expression.
+        fit_statistics (dict): ``observations`` counts retained rows and
+            ``omitted`` counts excluded rows. The other keys are
+            ``fixed_coefficients``, ``random_coefficients``,
+            ``variance_parameters`` and ``restricted_log_likelihood``.
         convergence (dict): Last numerical ``method``, ``converged`` flag
             and number of ``iterations``.
     """

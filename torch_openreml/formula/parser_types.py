@@ -41,8 +41,9 @@ class RandomTerm:
 
     Attributes:
         effects (Effects): Intercept and predictors to the left of the bar.
-        group (tuple): Grouping column names. For ``(1 | site:block)``
-            the pair ``("site", "block")`` identifies a group.
+        group (tuple): Grouping column names. For ``(1 | site:block)``,
+            ``group`` is ``("site", "block")``. Each distinct combination
+            of site and block values identifies a group.
         split (bool): Whether the block came from ``||``. The design builder
             checks that any slopes in such a block are numeric.
     """
@@ -67,8 +68,9 @@ class FormulaSpec:
         formula (str): Original text, including any shorthand.
         response (str or None): Response column, or ``None`` for a one-sided
             prediction selection.
-        fixed (Effects): Fixed intercept flag and ordered predictor terms.
-            Each term is a tuple of names, e.g. ``("a", "b")`` for ``a:b``.
+        fixed (Effects): ``fixed.intercept`` indicates whether to include
+            an intercept. Each entry in ``fixed.terms`` is a tuple of
+            column names, e.g. ``("a", "b")`` for ``a:b``.
         random (tuple): Independent random blocks in expansion order.
             Each block has ``effects``, ``group`` and ``split`` attributes.
             A fixed-only model has an empty tuple.

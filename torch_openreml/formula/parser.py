@@ -182,18 +182,25 @@ def parse_formula(formula, *, one_sided=False):
     The interaction ``a:b`` binds more tightly than ``*``. The expression
     ``a*b`` expands to ``a + b + a:b``. Backticks quote column names.
 
-    Each bar term creates an independent block. The grouping expression
-    ``g/h`` expands to ``g`` and ``g:h``. Double bars split the intercept
-    and slope terms into separate blocks. Numeric slope and grouping-level
-    checks take place when the design is built.
+    Main effects precede interactions, then interactions are ordered by
+    the number of variables they contain. Terms of the same order retain
+    their order after expansion. For example, ``a*b + x`` produces ``a``,
+    ``b``, ``x`` and ``a:b``, in that order.
+
+    Each random block is independent of the others. For nested groups,
+    ``(1 | g/h)`` expands to ``(1 | g) + (1 | g:h)``. Double bars
+    split the intercept and slope into separate blocks, so ``(x || g)``
+    expands to ``(1 | g) + (0 + x | g)``. The design builder checks
+    that slopes specified with ``||`` are numeric.
 
     Args:
         formula (str): Model formula, or a one-sided formula when
             ``one_sided=True``. Calls, powers and the ``.`` shorthand
             are unsupported.
-        one_sided (bool, optional): If ``True``, accept ``~0`` or one-sided
-            random terms such as ``~(1 | g)`` for prediction. Defaults to
-            ``False``.
+        one_sided (bool, optional): Defaults to ``False`` for a model
+            formula with a response. Set to ``True`` to parse a prediction
+            selection such as ``~0`` (fixed effects only) or ``~(1 | g)``
+            (fixed effects plus the random intercept for ``g``).
 
     Returns:
         FormulaSpec: Expanded terms without any data-dependent encoding.
