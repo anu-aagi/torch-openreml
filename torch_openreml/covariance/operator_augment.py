@@ -1,13 +1,7 @@
 """
-Augment covariance operator.
+Join matrices side by side in the order supplied.
 
-This module provides an Augment operator for binding multiple covariance
-matrices side by side (column-wise), for use in linear mixed-effects models.
-
-Classes:
-    Augment:
-        A column-wise augmented covariance operator
-        :math:`V = [A_0 \\mid A_1 \\mid \\ldots]`.
+See :class:`Augment` for the input shapes and an example.
 """
 
 from torch_openreml.covariance.operator import Operator
@@ -16,15 +10,20 @@ import torch
 
 class Augment(Operator):
     r"""
-    Column-wise augmentation (horizontal concatenation) of covariance matrices.
+    Join matrices side by side in the order supplied.
 
     .. math::
         \symbf{V} = [\symbf{A}_0 \mid \symbf{A}_1 \mid \ldots]
 
-    Each operand is placed side by side (column-wise). All operands must
-    have the same number of rows. Each operand may be a trainable
-    :class:`~torch_openreml.covariance.matrix.Matrix` or a fixed
-    :class:`torch.Tensor`.
+    All matrices must have the same number of rows. When combining
+    design matrices, list the observations in the same order in each
+    matrix. For example, you can combine a column of rainfall measurements
+    with columns indicating the soil type of each plot.
+
+    Use :class:`~torch_openreml.covariance.Stack` to join matrices vertically.
+
+    Each input can be a :class:`~torch_openreml.covariance.Matrix` or a
+    fixed tensor. At least one input must be a ``Matrix``.
     """
 
     def __init__(self, *args, **kwargs):
@@ -89,8 +88,8 @@ class Augment(Operator):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Each parameter's gradient is a matrix of the same shape as
         :math:`\\symbf{V}`, with the operand's block placed in its
