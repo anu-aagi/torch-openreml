@@ -17,16 +17,12 @@ from torch_openreml.covariance.matrix import Matrix
 
 class KnownMatrix(Matrix):
     r"""
-    Fixed covariance matrix backed by a known tensor.
+    Use a fixed two-dimensional tensor as a matrix without free parameters.
 
-    .. math::
-        \symbf{V} = \symbf{K}
-
-    The matrix has no free parameters.  Its values are the tensor supplied
-    at construction; :meth:`__call__` follows the dtype and device of the
-    parameter tensor when one is provided.  For a square, invertible
-    matrix the inverse is precomputed at construction and returned by
-    :meth:`manual_inverse`.
+    For a square tensor, the constructor tries to compute and store the
+    inverse and the Cholesky factor. Use :meth:`manual_inverse` and
+    :meth:`manual_cholesky` to retrieve them when available. Keep the
+    original tensor unchanged so that these results stay valid.
 
     Args:
         matrix (torch.Tensor): The known covariance matrix, a two-dimensional tensor.
