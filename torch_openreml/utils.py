@@ -1,17 +1,10 @@
 """
-General utilities.
+Build design matrices, combine categorical variables and check tensor types.
 
-Functions:
-    get_device:
-        Validate and return the shared device of a collection of tensors.
-    get_dtype:
-        Validate and return the shared dtype of a collection of tensors.
-    numeric_to_design_matrix:
-        Construct a design matrix from one or more numeric vectors or tensors.
-    augment:
-        Horizontally concatenate design matrices.
-    interaction:
-        Construct an interaction term from two or more categorical vectors.
+Use :func:`numeric_to_design_matrix` to turn vectors into columns and
+:func:`augment` to join matrices. Use :func:`interaction` to combine
+factor labels and :func:`n_distinct` to count levels. :func:`get_device`
+and :func:`get_dtype` check that tensors share a device or data type.
 """
 
 import torch
@@ -19,14 +12,14 @@ import pandas as pd
 
 def get_device(*args):
     """
-    Validate and return the shared device of a collection of tensors.
+    Return the shared device of the input tensors.
 
     Args:
         *args (torch.Tensor): Zero or more tensors. All must reside on
             the same device.
 
     Returns:
-        torch.device: The shared device of all tensors, the PyTorch
+        torch.device: The shared device of all tensors, or the PyTorch
         default device if no tensors are provided.
 
     Raises:
@@ -55,7 +48,7 @@ def get_device(*args):
 
 def get_dtype(*args):
     """
-    Validate and return the shared dtype of a collection of tensors.
+    Return the shared dtype of the input tensors.
 
     Args:
         *args (torch.Tensor): Zero or more tensors. All must share the
@@ -91,18 +84,17 @@ def get_dtype(*args):
 
 def numeric_to_design_matrix(*args, dtype=None, device=None):
     """
-    Construct a design matrix from one or more numeric vectors or tensors.
+    Build a design matrix with one column per numeric vector.
 
-    Each argument becomes one column of the resulting design matrix. All
-    inputs must have the same length along the first dimension. Values
-    are paired by position. Pandas Series indexes are ignored, so supply
+    Pass one-dimensional inputs of equal length. Values are paired
+    by position. Pandas Series indexes are ignored, so supply
     every vector in the same observation order.
 
     Args:
         *args (torch.Tensor, list, tuple or pd.Series): One or more numeric vectors
             of equal length. Lists, tuples and pd.Series are converted to tensors.
         dtype (torch.dtype, optional): Desired dtype of the matrix.
-                Defaults to the PyTorch default dtype.
+            Defaults to the PyTorch default dtype.
         device (torch.device, optional): Desired device of the matrix.
             Defaults to the PyTorch default device.
 
@@ -161,11 +153,11 @@ def numeric_to_design_matrix(*args, dtype=None, device=None):
 
 def augment(*args):
     """
-    Horizontally concatenate two or more design matrices.
+    Join design matrices side by side in the order supplied.
 
-    A convenience wrapper around :func:`torch.cat` along the column
-    dimension. Useful for combining numeric and categorical design
-    matrices into a single matrix.
+    For example, combining matrices with two and three columns gives
+    a matrix with five columns. Each row must refer to the same observation
+    in every input.
 
     Args:
         *args (torch.Tensor): Two or more design matrices with the same
@@ -190,20 +182,19 @@ def augment(*args):
 
 def interaction(*args, sep="\u22C8"):
     """
-    Construct an interaction term from two or more categorical vectors.
+    Combine categorical labels into one interaction label per observation.
 
-    Joins the corresponding elements of each input vector into a single
-    string separated by ``sep``, producing a new categorical vector whose
-    levels represent combined factor combinations.
+    For example, ``interaction(["A", "B"], ["1", "2"], sep="-")`` returns
+    ``["A-1", "B-2"]``. Supply the factors in the same observation order.
+    If their lengths differ, the result stops at the shortest input.
 
     Args:
-        *args (list or tuple of str): Two or more categorical vectors of
-            equal length.
+        *args (list or tuple of str): One or more sequences of labels.
         sep (str, optional): Separator inserted between joined levels.
             Defaults to ``"⋈"`` (U+22C8, the bowtie symbol).
 
     Returns:
-        list of str: Interaction vector of the same length as the inputs.
+        list of str: One label for each position shared by all inputs.
 
     Raises:
         ValueError: If no inputs are provided.
