@@ -16,49 +16,40 @@ import torch
 
 class EqualEntryMatrix(Matrix):
     r"""
-    Equal-entry matrix of size ``n x m`` with a single shared value
-    across all entries.
+    Fill every entry of an ``(n, m)`` matrix with the same value.
 
     .. math::
         \symbf{V} = \sigma^2 \symbf{J}_{n \times m}
 
-    where :math:`\symbf{J}_{n \times m}` is the :math:`n \times m` matrix
-    of ones. A single unconstrained scalar parameter is transformed to a
-    positive variance via :class:`~torch_openreml.covariance.transform.TransformExpPow2`
-    by default and is then replicated across every entry of the matrix.
-    Consequently all entries equal :math:`\sigma^2`.
+    Here :math:`\symbf{J}` is a matrix of ones. By default,
+    :class:`~torch_openreml.covariance.transform.TransformExpPow2` converts
+    one free parameter to the positive value :math:`\sigma^2`.
 
-    When ``m`` is omitted it defaults to ``n``, giving the square
-    all-ones matrix :math:`\sigma^2 \symbf{J}_n`. This is singular for
-    ``n > 1`` and represents the contribution of a single random effect
-    shared by all observations (e.g. a common-environment effect), to be
-    combined with other components via
-    :class:`~torch_openreml.covariance.Sum`. Non-square sizes
-    (``m != n``) may instead be used as rectangular factors, e.g. inside
-    :class:`~torch_openreml.covariance.Gram`.
+    Omit ``m`` to get a square matrix. This represents a single random
+    effect shared by all observations, such as a common environment.
+    The matrix is singular for ``n > 1``. Use
+    :class:`~torch_openreml.covariance.Sum` to combine it with other
+    covariance components. A rectangular matrix can also serve as a
+    factor in :class:`~torch_openreml.covariance.Gram`.
     """
 
     def __init__(self, n, m=None, param_specs=None):
         """
         Initialize an equal-entry matrix of size ``n x m``.
 
-        For pandas Series supplied as ``n`` or ``m``, only distinct values
-        determine each dimension. Series indexes are ignored.
+        You can specify each dimension as a number or a sequence of labels.
+        For example, ``n=["A", "B", "A"]`` and ``m=3`` give two rows and
+        three columns. Repeated labels count once. If you supply pandas
+        Series, their indexes are ignored.
 
         Args:
-            n (int, list, tuple or pandas.Series): Number of rows, or a vector
-                of levels whose distinct elements define it. Matrix dimension
-                when ``m`` is omitted.
-            m (int, list, tuple or pandas.Series, optional): Number of columns,
-                or a vector of levels whose distinct elements define it.
-                Defaults to ``n`` when omitted or ``None``. Default: ``None``.
-            param_specs (dict): Parameter specifications. Keys should be strings
-                representing parameter names. Values should be dictionaries
-                containing the specification for each parameter. Each specification
-                dictionary should contain the keys ``"fixed"``, ``"default"``, and ``"trans"``,
-                representing whether the parameter is fixed or free (bool), the
-                default value (1D torch.Tensor), and the transform (:class:`~torch_openreml.covariance.transform.Transform`),
-                respectively.
+            n (int, list, tuple or pandas.Series): Row count or row labels.
+            m (int, list, tuple or pandas.Series, optional): Column count or
+                column labels. Defaults to the number of rows.
+            param_specs (dict, optional): Custom settings for each parameter.
+                Map each name to a dictionary with ``"fixed"`` (bool), ``"default"``
+                (a one-dimensional tensor) and ``"trans"`` (a transform).
+                Omit this argument to use the built-in settings.
 
         Example:
 
@@ -116,13 +107,13 @@ class EqualEntryMatrix(Matrix):
 
     def manual_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters using a closed-form analytic expression.
+        Compute the derivative of the matrix with respect to each free parameter
+        using an analytical formula.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             tuple: ``(grad, grad_names)``, where ``grad`` is a 3D tensor of
