@@ -57,12 +57,10 @@ The restricted log-likelihood is
         + \symbf{y}^\top\symbf{P}\symbf{y}
       \right).
 
-The trace term of the score can be evaluated exactly
-(``trace_approx=False``), estimated with Hutch++ (``trace_approx=True``),
-or started approximately and switched to exact once the previous score
-norm is small (``trace_approx="auto"``).  Only the trace is approximated;
-the AI matrix and the log-likelihood remain exact.  The projection matrix
-:math:`\symbf{P}` is still formed.
+By default, the method computes the trace in the score exactly.
+Set ``trace_approx=True`` to estimate it with Hutch++ or ``"auto"`` to
+choose at each iteration based on the number of observations and the
+previous score norm. The AI matrix and log-likelihood remain exact.
 
 Classes:
     Marginal
@@ -72,19 +70,16 @@ import torch
 
 
 class Marginal:
-    r"""Marginal REML score and AI for a supplied :math:`\symbf{V}`.
+    r"""Evaluate REML using the marginal covariance of the observations.
 
-    :meth:`ai_step` is the model-aware entry point.  It extracts
-    :math:`\symbf{V}` and its derivatives from the model, reuses a closed-form
-    inverse when available, and otherwise applies the residual jitter rule.
+    Use :meth:`ai_step` with a model to compute the score and average
+    information (AI). The method reuses a closed-form inverse of
+    :math:`\symbf{V}` when available. Otherwise it adds :math:`10^{-6}` to
+    the diagonal of :math:`\symbf{V}` before Cholesky factorisation.
 
-    :meth:`ai_step_from_tensors` is the stateless tensor-level entry point.
-    It takes the marginal covariance :math:`\symbf{V}` and its derivatives
-    directly and dispatches to the no-inverse or with-inverse kernel.  The
-    no-inverse kernel forms :math:`\symbf{V}` through Cholesky solves and
-    never materialises :math:`\symbf{V}^{-1}`; the with-inverse kernel
-    reuses a supplied :math:`\symbf{V}^{-1}` and forms
-    :math:`\symbf{P}` explicitly.
+    Use :meth:`ai_step_from_tensors` if you already have the covariance
+    and its derivatives. This method takes its trace settings directly
+    from the arguments and leaves the model's score history unchanged.
     """
 
     #: Minimum ``n`` for ``trace_approx="auto"`` to start with the stochastic
@@ -92,17 +87,19 @@ class Marginal:
     MIN_N_FOR_TRACE = 100
 
     def __init__(self, trace_approx=False, subspace_fraction=0.01, exact_score_threshold=10.0):
-        r"""Configure the marginal method.
+        r"""Choose how to compute the trace term in the REML score.
 
         Args:
-            trace_approx: ``False`` for exact traces, ``True`` to always
-                estimate them, or ``"auto"`` to start with the estimate
-                for large problems and switch to exact traces once the
-                previous score norm falls below
-                ``exact_score_threshold``.
-            subspace_fraction: Probe-subspace fraction for Hutch++.
-            exact_score_threshold: Score-norm threshold below which
-                ``"auto"`` switches to exact traces.
+            trace_approx: Use ``False`` (default) for exact traces or ``True``
+                to estimate them with Hutch++. With ``"auto"``, the method uses
+                exact traces for fewer than 100 observations or when the previous
+                score norm is below ``exact_score_threshold``. Otherwise it
+                estimates the traces.
+            subspace_fraction: Fraction of the observation count used to size
+                the random probe matrices. Must be between 0 and 1 inclusive.
+                Defaults to 0.01.
+            exact_score_threshold: Non-negative threshold for the score norm
+                in automatic mode. Defaults to 10.
 
         Raises:
             ValueError: If an option is outside its valid range.
@@ -305,15 +302,13 @@ class Marginal:
 
     @torch.no_grad()
     def ai_step_from_tensors(self, x, y, v, dv, v_inv=None, require_loglik=True, trace_approx=False, subspace_fraction=0.01):
-        r"""Dispatch one marginal REML score and AI step.
+        r"""Compute the REML score and average information from covariance tensors.
 
-        If ``v_inv`` is ``None`` this delegates to
-        :meth:`_ai_step_from_tensors_no_inverse`, which factors ``v`` and
-        avoids forming :math:`\symbf{V}^{-1}`.  Otherwise it delegates to
-        :meth:`_ai_step_from_tensors_with_inverse`, which reuses the supplied
-        inverse and forms :math:`\symbf{P}` explicitly.  The two branches use
-        different stochastic trace estimators, so their approximate scores
-        differ slightly; their exact scores agree.
+        With ``v_inv=None``, the method solves linear systems using a Cholesky
+        factor of ``v``. If you supply the inverse, it uses that inverse to
+        form :math:`\symbf{P}` explicitly. The two approaches give the same
+        exact scores. Their approximate scores can differ because they
+        estimate the trace in different ways.
 
         Args:
             x: Fixed-effect design matrix of shape ``(n, p)``.
