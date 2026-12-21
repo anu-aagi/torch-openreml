@@ -1,15 +1,24 @@
 r"""
-Post-hoc estimation for linear mixed models fitted by REML.
+Estimate effects and predict responses from PyTorch tensors.
 
-Given fitted covariance parameters :math:`\boldsymbol{\theta}` and a
-marginal covariance matrix :math:`\symbf{V}(\boldsymbol{\theta})`,
-these functions compute quantities from a fitted model.
-All inputs are ``torch.Tensor`` objects.
+Supply the response ``y``, the fixed-effect design ``x`` and the marginal
+covariance ``v`` to :func:`blue` to estimate the fixed effects. To predict
+random effects with :func:`blup`, also supply their design ``z`` and
+covariance ``g``. The functions use the covariance values you supply.
 
-For numerical stability, the routines that factorise
-:math:`\symbf{V}` add a small ridge :math:`10^{-6}\symbf{I}` before the
-factorisation. The value is fixed; pass an already-regularised
-:math:`\symbf{V}` if a different ridge is required.
+Keep the observations in the same order in ``y``, the rows of ``x`` and
+``z``, and both the rows and columns of ``v``. For example, if the first
+response comes from plot A, the first row of each design matrix must
+describe plot A. The rows and columns of ``g`` follow the order of the
+random coefficients in the columns of ``z``.
+
+Marginal fitted values use only fixed effects. Conditional fitted
+values include random effects as well. In both cases, residuals are
+the observed responses minus the corresponding fitted values.
+
+For numerical stability, these functions add :math:`10^{-6}\symbf{I}`
+to :math:`\symbf{V}` before factorisation. This adjustment also applies
+if you have already regularised ``v``.
 
 Functions:
     blue:
@@ -48,7 +57,7 @@ def blue(y, x, v):
     r"""
     Compute the best linear unbiased estimator (BLUE) of the fixed effects.
 
-    Solves for :math:`\hat{\boldsymbol{\beta}}` via generalised least squares:
+    The generalised least squares estimate is
 
     .. math::
         \hat{\boldsymbol{\beta}} = (\symbf{X}^\top \symbf{V}^{-1} \symbf{X})^{-1}
@@ -57,9 +66,7 @@ def blue(y, x, v):
     Args:
         y (torch.Tensor): Response vector of shape ``(n,)``.
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: Coefficient estimate :math:`\hat{\boldsymbol{\beta}}`
@@ -93,7 +100,7 @@ def blue(y, x, v):
 
 def cov_blue(x, v):
     r"""
-    Compute the covariance matrix of the BLUE of the fixed effects.
+    Return the covariance matrix of the fixed-effect estimates.
 
     .. math::
 
@@ -107,9 +114,7 @@ def cov_blue(x, v):
 
     Args:
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: BLUE covariance matrix of shape ``(p, p)``.
@@ -133,23 +138,19 @@ def cov_blue(x, v):
 
 def var_blue(x, v):
     r"""
-    Compute the variances of the BLUE of the fixed effects.
+    Return the sampling variance of each fixed-effect estimate.
 
-    This is the diagonal of :func:`cov_blue`,
+    The result is the diagonal of :func:`cov_blue`.
 
     .. math::
 
         \operatorname{Var}(\hat{\beta}_j)
         = \left[\left(\symbf{X}^\top\symbf{V}^{-1}\symbf{X}\right)^{-1}
-          \right]_{jj},
-
-    the sampling variance of each fixed-effect estimate.
+          \right]_{jj}.
 
     Args:
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: BLUE variances of shape ``(p,)``.
@@ -169,9 +170,7 @@ def marginal_predict(y, x, v):
     Args:
         y (torch.Tensor): Response vector of shape ``(n,)``.
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: Marginal fitted values of shape ``(n,)``.
@@ -180,7 +179,7 @@ def marginal_predict(y, x, v):
 
 def marginal_residual(y, x, v):
     r"""
-    Compute marginal residuals from fixed effects only.
+    Subtract the fixed-effect fitted values from the observed responses.
 
     .. math::
         \hat{\symbf{e}} = \symbf{y} - \symbf{X}\hat{\boldsymbol{\beta}}
@@ -191,9 +190,7 @@ def marginal_residual(y, x, v):
     Args:
         y (torch.Tensor): Response vector of shape ``(n,)``.
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: Marginal residuals of shape ``(n,)``.
@@ -213,12 +210,8 @@ def blup(y, x, z, g, v):
         y (torch.Tensor): Response vector of shape ``(n,)``.
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
         z (torch.Tensor): Random-effect design matrix of shape ``(n, q)``.
-        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``,
-            e.g. :math:`\symbf{G}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: Random-effect predictions of shape ``(q,)``.
@@ -246,7 +239,7 @@ def blup(y, x, z, g, v):
 
 def cov_blup(x, z, g, v):
     r"""
-    Compute the covariance matrix of the BLUPs.
+    Return the covariance matrix of the random-effect predictions (BLUPs).
 
     .. math::
 
@@ -259,19 +252,17 @@ def cov_blup(x, z, g, v):
             (\symbf{X}^\top\symbf{V}^{-1}\symbf{X})^{-1}
             \symbf{X}^\top\symbf{V}^{-1}.
 
-    Unlike the equivalent block form
-    :math:`\symbf{G} - \symbf{C}_{22}`, this expression only requires
-    :math:`\symbf{V}` to be invertible, not :math:`\symbf{G}`.
+    This formula works even when :math:`\symbf{G}` is singular because
+    it only uses products with :math:`\symbf{G}`. When the mixed-model
+    equations are invertible, the result equals
+    :math:`\symbf{G} - \symbf{C}_{22}`, where :math:`\symbf{C}_{22}` is
+    the covariance of the prediction errors.
 
     Args:
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
         z (torch.Tensor): Random-effect design matrix of shape ``(n, q)``.
-        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``,
-            e.g. :math:`\symbf{G}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: BLUP covariance matrix of shape ``(q, q)``.
@@ -310,26 +301,20 @@ def cov_blup(x, z, g, v):
 
 def var_blup(x, z, g, v):
     r"""
-    Compute the variances of the BLUPs.
+    Return the sampling variance of each random-effect prediction.
 
-    This is the diagonal of :func:`cov_blup`,
+    The result is the diagonal of :func:`cov_blup`.
 
     .. math::
 
         \operatorname{Var}(\hat{b}_i)
-        = \left(\symbf{G}\symbf{Z}^\top\symbf{P}\symbf{Z}\symbf{G}\right)_{ii},
-
-    the sampling variance of each random-effect prediction.
+        = \left(\symbf{G}\symbf{Z}^\top\symbf{P}\symbf{Z}\symbf{G}\right)_{ii}.
 
     Args:
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
         z (torch.Tensor): Random-effect design matrix of shape ``(n, q)``.
-        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``,
-            e.g. :math:`\symbf{G}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: BLUP variances of shape ``(q,)``.
@@ -348,12 +333,8 @@ def predict(y, x, z, g, v):
         y (torch.Tensor): Response vector of shape ``(n,)``.
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
         z (torch.Tensor): Random-effect design matrix of shape ``(n, q)``.
-        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``,
-            e.g. :math:`\symbf{G}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: Conditional fitted values of shape ``(n,)``.
@@ -393,7 +374,7 @@ def predict(y, x, z, g, v):
 
 def residual(y, x, z, g, v):
     r"""
-    Compute conditional residuals including random effects.
+    Subtract the conditional fitted values from the observed responses.
 
     .. math::
         \hat{\symbf{e}} = \symbf{y} - \hat{\symbf{y}}
@@ -405,12 +386,8 @@ def residual(y, x, z, g, v):
         y (torch.Tensor): Response vector of shape ``(n,)``.
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
         z (torch.Tensor): Random-effect design matrix of shape ``(n, q)``.
-        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``,
-            e.g. :math:`\symbf{G}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: Conditional residuals of shape ``(n,)``.
@@ -419,7 +396,7 @@ def residual(y, x, z, g, v):
 
 def loglik(y, x, v):
     r"""
-    Evaluate the REML log-likelihood.
+    Evaluate the restricted log-likelihood up to an additive constant.
 
     .. math::
         \ell_R = -\frac{1}{2} \left(
@@ -438,9 +415,7 @@ def loglik(y, x, v):
     Args:
         y (torch.Tensor): Response vector of shape ``(n,)``.
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
-        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``,
-            e.g. :math:`\symbf{V}(\boldsymbol{\theta})` evaluated at fitted
-            covariance parameters.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
 
     Returns:
         torch.Tensor: Scalar REML log-likelihood value.
