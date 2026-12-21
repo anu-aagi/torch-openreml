@@ -1,15 +1,8 @@
 """
-Covariance matrix abstraction system.
+Define matrices whose entries depend on model parameters.
 
-This module defines a flexible base class for constructing covariance matrices
-used in linear mixed-effects models. Implementations support both manual (:meth:`manual_grad`) and
-automatic differentiation (:meth:`auto_grad`).
-
-Classes:
-  Matrix:
-      Base class providing parameter validation, transform application,
-      and Jacobian computation utilities for all covariance matrix
-      implementations.
+:class:`Matrix` manages parameter names, defaults, transforms and
+derivatives for design and covariance matrices.
 """
 
 import torch
@@ -20,42 +13,40 @@ from torch_openreml.utils import n_distinct
 
 class Matrix(ABC):
     r"""
-    Abstract base class for covariance matrices with parameterized structure.
+    Base class for design and covariance matrices.
 
-    .. math::
-        \symbf{V} = \symbf{V}(\symbf{\theta})
+    Call a matrix object with a vector of free parameters to evaluate
+    :math:`\symbf{V}(\boldsymbol{\theta})`. A free parameter is a value
+    the optimiser can change. A fixed parameter keeps its default value.
+    Use :attr:`free_param_names` to see the expected order or pass a
+    dictionary keyed by those names.
 
-    where :math:`\symbf{\theta}` denotes the collection of variance component
-    parameters that define the matrix entries.
-
-    This class provides utilities for parameter validation, transform application,
-    and Jacobian computation (both manual and automatic).
-    Subclasses must implement :meth:`__call__` to construct their specific matrix
-    structure from the provided parameters.
+    Subclasses implement :meth:`__call__` to build the matrix. Use
+    :meth:`build_params` to apply transforms and insert fixed values.
+    :meth:`grad` returns the derivative of the matrix with respect to
+    each free parameter.
     """
   
     _repr_single_line = True
 
     def __init__(self, shape, param_specs):
         r"""
-        Initialize a covariance matrix with parameter specifications.
+        Specify the output shape and the parameters in matrix order.
 
         Args:
-            shape (tuple or None): Expected output dimensions of the constructed matrix.
-                Used for validation; the actual shape may be set by subclasses.
-            param_specs (dict): Parameter specifications. Keys should be non-empty
-                strings representing parameter names, which must not contain ``"/"``.
-                Values should be dictionaries
-                containing the specification for each parameter. Each specification
-                dictionary should contain the keys ``"fixed"``, ``"default"``, and ``"trans"``,
-                representing whether the parameter is fixed or free (bool), the
-                default value (1D torch.Tensor), and the transform (:class:`~torch_openreml.covariance.transform.Transform`),
-                respectively.
+            shape (list, tuple, torch.Size or None): Positive integer
+                dimensions, or ``None`` if the shape is determined later.
+            param_specs (dict): Map each parameter name to a dictionary
+                with exactly three entries. ``"fixed"`` is a boolean that
+                controls whether the value stays constant. ``"default"`` is a
+                one-dimensional tensor on the input scale. ``"trans"`` is a
+                :class:`~torch_openreml.covariance.transform.Transform` that
+                converts the input to the value used in the matrix.
 
         Raises:
-            TypeError: If ``param_specs`` does not follow any of the requirements
-                listed in the argument description, or if ``shape`` is not a tuple or torch.Size.
-            ValueError: If ``shape`` values are non-negative, or if a parameter
+            TypeError: If the shape or parameter specifications have an
+                unsupported type, or a specification has missing or extra fields.
+            ValueError: If a dimension is not a positive integer or a parameter
                 name is empty or contains ``"/"``.
         """
 
@@ -326,11 +317,12 @@ class Matrix(ABC):
 
     def build_params(self, free_params=None, include_fixed=True, trans=True, out_format="tensor"):
         """
-        Construct the full parameter tensor from free parameters.
+        Prepare the parameter values used to construct the matrix.
 
-        Merges free (trainable) parameters with fixed parameter defaults and
-        applies parameter transforms. Optionally returns a dictionary mapping
-        parameter names to their transformed values.
+        By default, this inserts fixed values and applies each parameter's
+        transform. For example, a ``ScalarMatrix`` converts a free value of zero
+        to a variance of one. Set ``trans=False`` to keep the input scale or
+        ``include_fixed=False`` to return only free parameters.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D tensor of free parameters
@@ -350,7 +342,7 @@ class Matrix(ABC):
 
         Raises:
             ValueError: If ``out_format`` is not ``"tensor"`` or ``"dict"``.
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the wrong length,
                 or if ``free_params`` is a dict with missing or unexpected keys.
 
@@ -636,7 +628,7 @@ class Matrix(ABC):
               If omitted, default values are used. Default: ``None``.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the wrong length,
                 or if ``free_params`` is a dict with missing or unexpected keys.
 
@@ -679,20 +671,18 @@ class Matrix(ABC):
 
     def auto_grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`build` with respect to
-        free parameters using automatic differentiation.
+        Differentiate :meth:`__call__` with respect to each free parameter.
 
-        Uses :attr:`jacobian_method` and :attr:`jacobian_chunk_size` to compute
-        the full Jacobian.
-
-        If the matrix has no free parameters, returns ``(None, [])``.
+        The ``jacobian_method`` setting selects ``"jacfwd"``, ``"jacrev"`` or
+        ``"jacobian"``. With ``"jacrev"``, ``jacobian_chunk_size`` controls how
+        many rows of the Jacobian are computed together.
 
         Args:
             free_params (torch.Tensor or dict): Flat 1D parameter tensor or dict.
                 If omitted, default values are used. Default: ``None``.
 
         Raises:
-            TypeError: If ``free_params`` is not a Torch tensor.
+            TypeError: If ``free_params`` is neither a tensor nor a dictionary.
             ValueError: If ``free_params`` is not a 1D tensor or has the wrong length,
                 or if ``free_params`` is a dict with missing or unexpected keys.
 
@@ -791,9 +781,9 @@ class Matrix(ABC):
         include fixed parameters, and apply transforms before any computation.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
             torch.Tensor: Constructed matrix of shape :attr:`shape`.
@@ -802,27 +792,29 @@ class Matrix(ABC):
 
     def grad(self, free_params=None):
         """
-        Compute the Jacobian of :meth:`__call__` with respect to trainable
-        parameters.
+        Return the derivative of the matrix with respect to each free parameter.
 
-        Dispatches to :meth:`manual_grad` or :meth:`auto_grad` according to
-        :attr:`grad_mode`:
+        For a matrix of shape ``(n, m)`` with ``k`` free parameters, the Jacobian
+        has shape ``(k, n, m)``. Each slice ``grad[i]`` corresponds to the
+        parameter named by ``grad_names[i]``.
 
-        - ``"default"``: attempts :meth:`manual_grad`, falling back to
-          :meth:`auto_grad` if not implemented.
-        - ``"auto"``: always uses :meth:`auto_grad`.
+        By default, this method tries :meth:`manual_grad` and uses
+        :meth:`auto_grad` if the subclass has no analytical derivative.
+        Set ``grad_mode`` to ``"manual"`` or ``"auto"`` to force either method.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Returns:
-            tuple: ``(grad, grad_names)`` as described in :meth:`manual_grad`
-            and :meth:`auto_grad`.
+            tuple: ``(grad, grad_names)``, or ``(None, [])`` if there are no
+            free parameters.
 
         Raises:
-            RuntimeError: If :attr:`grad_mode` is not a recognised value.
+            RuntimeError: If ``grad_mode`` is invalid.
+            NotImplementedError: If manual mode is selected and the matrix
+                has no analytical derivative.
 
         Example:
 
@@ -863,9 +855,9 @@ class Matrix(ABC):
             torch.linalg.inv(mat(free_params))
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Raises:
             NotImplementedError: Always, in the base class.
@@ -903,9 +895,9 @@ class Matrix(ABC):
         parameter transforms.
 
         Args:
-            free_params (torch.Tensor or dict): Flat 1D parameter tensor or
-                parameter dictionary. If omitted, default values are used.
-                Default: ``None``.
+            free_params (torch.Tensor or dict, optional): Free values as a
+                vector or a dictionary keyed by parameter name. Omit to use
+                the matrix defaults.
 
         Raises:
             NotImplementedError: Always, in the base class.
@@ -921,20 +913,19 @@ class Matrix(ABC):
 
     def resolve_dim(self, n):
         """
-        Resolve a matrix dimension from an integer or a vector of levels.
+        Determine the matrix size from a number or a sequence of group labels.
 
-        The resolved dimension is the number of distinct elements of ``n``
-        (see :func:`~torch_openreml.utils.n_distinct`) when ``n`` is a
-        ``list``, a ``tuple`` or a ``pandas.Series``, and ``n`` itself
-        otherwise.
+        For example, ``["A", "B", "A"]`` describes three observations
+        from two groups. Passing these labels gives a dimension of 2.
+        Pass the integer 3 to get one row or column per observation.
 
         Args:
-            n (int, list, tuple or pandas.Series): Matrix dimension, or a
-                vector whose distinct values determine the dimension.
-                For a pandas Series, the index is ignored.
+            n (int, list, tuple or pandas.Series): A size or a sequence
+                of labels. For pandas Series, the index is ignored.
 
         Returns:
-            int: The resolved matrix dimension.
+            int: The supplied integer or the number of distinct labels
+            counted by :func:`~torch_openreml.utils.n_distinct`.
 
         Example:
 
@@ -942,8 +933,9 @@ class Matrix(ABC):
 
             from torch_openreml.covariance import ScalarMatrix
 
-            mat = ScalarMatrix(3)
-            mat.resolve_dim(["a", "b", "a", "c"])
+            groups = ["A", "B", "A"]
+            mat = ScalarMatrix(groups)
+            mat.resolve_dim(groups)
         """
         if isinstance(n, (list, tuple, pd.Series)):
             return n_distinct(n)
