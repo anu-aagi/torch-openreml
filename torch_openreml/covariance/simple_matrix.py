@@ -17,18 +17,14 @@ from torch_openreml.covariance.param import simple_param_specs
 
 class SimpleMatrix(Matrix):
     r"""
-    A covariance matrix for simple, function-based parameterisations.
+    Build a custom covariance matrix from a Python function.
 
-    This is the easiest way to use :class:`~torch_openreml.MixedModelREML` with a custom
-    covariance structure: provide the number of parameters and a function that
-    maps a flat parameter tensor to the covariance matrix. All parameters are
-    free and use an identity transform (unconstrained). The ``default``
-    argument sets the value used for each free parameter when none are
-    provided.
+    Supply the number of parameters and a function that takes a flat
+    tensor and returns the matrix. All parameters are free and use the
+    identity transform. The ``default`` argument sets their initial value.
 
-    For more advanced needs (custom transforms, fixed parameters, manual
-    gradients), subclass :class:`~torch_openreml.covariance.matrix.Matrix`
-    directly.
+    For custom transforms, fixed parameters or analytical gradients,
+    subclass :class:`~torch_openreml.covariance.Matrix`.
     """
 
     def __init__(self, num_free_params, call, manual_grad=None, default=None):
