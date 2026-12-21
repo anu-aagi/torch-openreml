@@ -1,3 +1,13 @@
+"""Build design and covariance matrices for linear mixed models.
+
+Use :class:`DummyMatrix` to encode groups. For independent effects, use
+:class:`ScalarMatrix` for a shared variance or :class:`DiagonalMatrix` for
+a separate variance per effect. Use :class:`KnownMatrix` for fixed values.
+
+Combine matrices with operators such as :class:`Sum` or :class:`BlockDiagonal`.
+Call a matrix object to evaluate it as a PyTorch tensor. Its
+``free_param_names`` attribute gives the order of the values to pass in."""
+
 from torch_openreml.covariance.matrix import Matrix
 from torch_openreml.covariance.identity_matrix import IdentityMatrix
 from torch_openreml.covariance.known_matrix import KnownMatrix
