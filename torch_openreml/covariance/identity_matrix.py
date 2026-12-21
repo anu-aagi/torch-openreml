@@ -17,17 +17,17 @@ import torch
 
 class IdentityMatrix(Matrix):
     r"""
-    Fixed :math:`n \times n` identity covariance matrix.
+    Represent independent effects with a fixed variance of one.
 
     .. math::
         \symbf{V} = \symbf{I}_n
 
-    This matrix has no trainable parameters, so :meth:`grad` always
-    returns ``(None, [])``. It is typically used to represent independent,
-    homoscedastic residuals.
+    Use :class:`~torch_openreml.covariance.ScalarMatrix` to estimate a
+    shared variance. The identity matrix has no free parameters, so
+    :meth:`grad` returns ``(None, [])``.
 
-    :meth:`__call__` follows the dtype and the device of its input; when it
-    receives none, the PyTorch default dtype and device are used.
+    Pass an empty tensor to choose the output dtype and device. Otherwise
+    the matrix uses the PyTorch defaults.
     """
 
     def __init__(self, n):
@@ -35,9 +35,10 @@ class IdentityMatrix(Matrix):
         Initialize a fixed identity matrix of size ``n x n``.
 
         Args:
-            n (int, list, tuple or pandas.Series): Matrix dimension, or a
-                vector whose distinct values determine the dimension.
-                For a pandas Series, the index is ignored.
+            n (int, list, tuple or pandas.Series): Number of rows and columns.
+                If you supply group labels, the matrix has one row and column
+                per distinct group. For example, ``["A", "B", "A"]`` gives a
+                ``2 × 2`` matrix. The index of a pandas Series is ignored.
 
         Example:
 
