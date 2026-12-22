@@ -18,6 +18,7 @@ _TOKEN = re.compile(r"`[^`]+`|(?:[^\W\d]|\.[^\W\d])[\w.]*|\|\||[01~+*():/|\-]")
 def _tokenize(formula):
     if not isinstance(formula, str):
         raise TypeError("formula must be a string")
+    tokens = []
     pos = 0
     while pos < len(formula):
         if formula[pos].isspace():
@@ -26,8 +27,9 @@ def _tokenize(formula):
         match = _TOKEN.match(formula, pos)
         if not match:
             raise ValueError(f"Unsupported formula syntax near {formula[pos:]!r}")
-        yield match.group()
+        tokens.append(match.group())
         pos = match.end()
+    return tokens
 
 
 def _column_name(token):
@@ -221,7 +223,7 @@ def parse_formula(formula, *, one_sided=False):
         print([term.group for term in spec.random])
         print([term.label for term in parse_formula("y ~ x + (x || g)").random])
     """
-    parser = _Parser(list(_tokenize(formula)))
+    parser = _Parser(_tokenize(formula))
     response = None if one_sided else _column_name(parser.consume_token())
     parser.expect_token("~")
     fixed = parser.parse_effects(allow_random=True)
