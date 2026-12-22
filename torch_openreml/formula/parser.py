@@ -174,10 +174,10 @@ class _Parser:
 
 
 def parse_formula(formula, *, one_sided=False):
-    """Expand a model formula or a one-sided random-effect selection.
+    """Expand a model formula into fixed and random terms without fitting a model.
 
-    A model has the form ``y ~ fixed + (effects | group)``. An intercept
-    is implicit in each design. Use ``0`` or ``- 1`` to remove it, ``+``
+    A model has the form ``y ~ fixed + (effects | group)``. Each design
+    includes an intercept by default. Use ``0`` or ``- 1`` to remove it, ``+``
     and ``-`` to add and remove fixed terms, and parentheses for grouping.
     The interaction ``a:b`` binds more tightly than ``*``. The expression
     ``a*b`` expands to ``a + b + a:b``. Backticks quote column names.
