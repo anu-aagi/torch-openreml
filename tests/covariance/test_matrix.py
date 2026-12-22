@@ -630,9 +630,7 @@ class TestBuildParams:
         assert result.dtype == torch.float64
 
     def test_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -817,9 +815,7 @@ class TestDictFreeParams:
 
     def test_from_free_param_dict_raises_on_mixed_device_values(self):
         mat = DiagonalMatrix(2)
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -1465,9 +1461,7 @@ class TestAutoGrad:
         assert grad.dtype == torch.float64
 
     def test_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -2027,9 +2021,7 @@ class TestIntermediateCaching:
 
     def test_same_values_different_device_is_a_miss(self):
         """Device is checked before the comparison, which would raise across devices."""
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

@@ -67,7 +67,7 @@ Ensure correct inverse evaluation for square operands of several matrix types, c
 #### H. Dtype and Device Contract
 
 - Input parameter dtype wins (flat tensor and dict input)
-- Input device wins (`cuda` → `mps` → skip); `torch.linalg.inv` is verified to run on MPS for `float32`
+- Input device wins (MPS when available, otherwise skipped); `torch.linalg.inv` is verified to run on MPS for `float32`
 - With no parameters at all, Torch defaults are used
 
 #### I. Tree Integration
@@ -116,7 +116,7 @@ indistinguishable from a numeric inversion of the matrix it inverts, in both val
 - Use **non-symmetric** trainable operands (`LowerTriangularMatrix(2, 2)`) wherever gradient *ordering* matters: with a symmetric operand and symmetric Jacobian, `−V dA V` is symmetric under any reordering, so a transposed or swapped product would pass unnoticed
 - Use a rectangular fixed operand (`DummyMatrix`) for the non-square error, since a square operand can never exercise it
 - Keep anchor values hand-checkable: `ScalarMatrix(2)` at `θ = 0.5` gives `e⁻¹ ≈ 0.368`
-- Follow the suite's dtype/device conventions: input dtype/device resolution, inline `cuda` → `mps` → `pytest.skip`; MPS runs `linalg.inv` for `float32` (no float64 on MPS)
+- Follow the suite's dtype/device conventions: input dtype/device resolution, MPS-or-skip device tests; MPS runs `linalg.inv` for `float32` (no float64 on MPS)
 
 ### 3.2 Test Structure
 
@@ -393,9 +393,7 @@ class TestInverseDtypeDevice:
 
     def test_input_device_is_used(self):
         op = Inverse(a=ScalarMatrix(3))
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

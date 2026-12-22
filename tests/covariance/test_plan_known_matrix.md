@@ -91,8 +91,8 @@ positive definite, and the accessor only casts and clones it.
   dtype/device, validation, `build_params`, gradients, cache, inverse, repr.
 - Compare values with `torch.equal` for exact casts and `torch.allclose` for
   inverses; assert copy semantics with `is not` plus mutation of the result.
-- Device tests use the standard `cuda` → `mps` → `pytest.skip("no accelerator available")`
-  ladder.
+- Device tests use MPS when available and otherwise call
+  `pytest.skip("no accelerator available")`.
 - Dtype tests pass an empty tensor of the target dtype; default-dtype tests
   temporarily change `torch.set_default_dtype` and restore it in `finally`.
 

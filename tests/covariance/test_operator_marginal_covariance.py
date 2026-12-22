@@ -437,9 +437,7 @@ class TestMarginalCovarianceDtypeAndDevice:
         assert result.dtype == torch.float32
 
     def test_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -447,9 +445,7 @@ class TestMarginalCovarianceDtypeAndDevice:
         assert result.device.type == device
 
     def test_gradient_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

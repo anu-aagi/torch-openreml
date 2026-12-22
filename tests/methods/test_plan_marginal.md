@@ -63,6 +63,9 @@ encode the documented contract and there are no xfails.
   exact inverse with no jitter and matches the reference
 - The tensor kernel matches the reference with and without a supplied `v_inv`
 - `loglik` agrees with `CForm.loglik` within `atol=1e-5`
+- `loglik` and `loglik_from_tensors` accept `include_constant=False`; with
+  `True` they add the Gaussian normalisation constant `-(n-p)log(2π)/2`,
+  while the default value is unchanged
 
 #### C. Score, AI Matrix and Trace Modes
 
@@ -127,8 +130,8 @@ encode the documented contract and there are no xfails.
   float64
 - The tensor kernel follows its input dtype for float32 and float64
 - The model-aware entry point follows the free-parameter device; the test
-  picks `cuda` → `mps` → `pytest.skip("no accelerator available")` inline and
-  compares `device.type` because MPS reports `mps:0`
+  uses MPS when available, calls `pytest.skip("no accelerator available")`
+  otherwise, and compares `device.type` because MPS reports `mps:0`
 
 #### G. Realistic John's Alpha Case
 

@@ -63,7 +63,7 @@ Covered by `tests/covariance/test_operator_marginal_covariance.py`.
 - The result follows the input parameter tensor's dtype; without input it
   uses the free-parameter defaults, falling back to Torch's default dtype.
 - Fixed tensor operands are cast to the resolved dtype.
-- Result and gradient follow the input device (`cuda` → `mps` → skip).
+- Result and gradient follow the input device (MPS when available, otherwise skipped).
 
 ## 3. How to test
 
@@ -77,8 +77,8 @@ Covered by `tests/covariance/test_operator_marginal_covariance.py`.
 - Cross-check every analytic Jacobian against `auto_grad`; for the
   parameterised-`Z` case allow a looser `atol` because the Jacobian composes
   three operand Jacobians.
-- Device tests use the standard `cuda` → `mps` → `pytest.skip("no accelerator available")`
-  ladder.
+- Device tests use MPS when available and otherwise call
+  `pytest.skip("no accelerator available")`.
 
 ## 4. Key Risks
 

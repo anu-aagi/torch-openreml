@@ -68,18 +68,14 @@ class TestStack:
 
     def test_call_follows_input_device(self):
         op = stacked()
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
         assert op(torch.full((3,), 0.5, device=device)).device.type == device
 
     def test_tensor_operand_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

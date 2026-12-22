@@ -248,4 +248,4 @@ Don't need to execute any test.
 | `TransformChain` integration | 3 |
 | **Total** | **58** |
 
-All 58 tests run on a CPU-only host; there are no CUDA-only tests, so nothing is skipped.
+All 58 tests run on a CPU-only host; nothing is skipped.

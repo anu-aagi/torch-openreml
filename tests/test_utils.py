@@ -25,11 +25,12 @@ class TestGetDevice:
         assert get_device() == torch.get_default_device()
 
     def test_mismatch_raises(self):
+        if not torch.backends.mps.is_available():
+            pytest.skip("no MPS available")
         cpu = torch.tensor([1.0])
-        if torch.cuda.is_available():
-            cuda = torch.tensor([2.0], device="cuda")
-            with pytest.raises(ValueError, match="Device mismatch"):
-                get_device(cpu, cuda)
+        accelerated = torch.tensor([2.0], device="mps")
+        with pytest.raises(ValueError, match="Device mismatch"):
+            get_device(cpu, accelerated)
 
 
 class TestGetDtype:

@@ -54,7 +54,7 @@ Covered by `tests/covariance/test_operator_gram.py`.
 - The result follows the input parameter tensor's dtype; with no input it uses
   the free-parameter defaults, falling back to Torch's default dtype
   (`KnownMatrix` alone therefore yields `float32`).
-- The operand and result follow the input device (`cuda` → `mps` → skip).
+- The operand and result follow the input device (MPS when available, otherwise skipped).
 
 ## 3. How to test
 
@@ -65,8 +65,8 @@ Covered by `tests/covariance/test_operator_gram.py`.
   `float64` rather than Torch's default.
 - Cross-check every analytic Jacobian against `auto_grad`; assert shapes
   against the operand dimensions.
-- Device tests use the standard `cuda` → `mps` → `pytest.skip("no accelerator available")`
-  ladder.
+- Device tests use MPS when available and otherwise call
+  `pytest.skip("no accelerator available")`.
 
 ## 4. Key risks
 

@@ -92,7 +92,7 @@ Pin the single-parameter contract (one free `"sigma^2"` parameter with an `Trans
 - `__call__`, `build_params`, `manual_grad`, `auto_grad` and `trans_grad` follow the dtype of the supplied parameters for `float32`/`float64`
 - The default dtype follows `torch.get_default_dtype()` at construction time and a cast call does not change it
 - An integer parameter tensor is promoted to the default float dtype by `TransformExpPow2`; the result is still a valid all-equal matrix
-- On an accelerator present (`cuda` then `mps`, otherwise `pytest.skip("no accelerator available")`), every method returns on the input device; a dtype/device pair (`float16` on the accelerator) is preserved together, and an accelerator call does not move later default calls
+- On MPS when available (otherwise `pytest.skip("no accelerator available")`), every method returns on the input device; a dtype/device pair (`float16` on the accelerator) is preserved together, and an accelerator call does not move later default calls
 
 #### J. Intermediate Cache
 
@@ -133,7 +133,7 @@ The class is a one-variance model, and the constructor now rejects any `param_sp
 - Verify exact values and dense structure, not just shapes: every entry of `__call__` must equal the same transformed scalar, and the single gradient slice must be uniformly `2·exp(2θ)`
 - Use `torch.linalg`-free closed forms for the expected values so the tests do not mirror the implementation
 - Keep the spec-count rejection in one deliberately named class so the single-variance contract is enforced rather than accidentally relaxed
-- Repeat the dtype/device matrix on every public method; use the inline `cuda` → `mps` → `skip` pattern for device tests
+- Repeat the dtype/device matrix on every public method; use the inline MPS-or-skip pattern for device tests
 
 ### 3.2 Test Structure
 

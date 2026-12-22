@@ -66,6 +66,8 @@ Pin the documented formulas on small hand-computable fixtures, the algebraic ide
 - No fixed effects reduces to the marginal likelihood `−½(log|V| + y'V⁻¹y)`
 - Quadratic form equals `e'V⁻¹e` with `e = marginal_residual(y, x, v)` (both sides use the same ridge)
 - Scalar (`0-d`), `float64` result
+- `include_constant=False` by default; `include_constant=True` adds
+  `-(n-p)log(2π)/2`
 
 #### E. `marginal_predict` / `marginal_residual`
 
@@ -123,7 +125,7 @@ Pin the documented formulas on small hand-computable fixtures, the algebraic ide
 #### J. Dtype and Device Contract
 
 - Every function preserves `float32` input and returns finite values
-- Every function runs on the first available accelerator (`cuda` → `mps` → skip) and agrees with the CPU `float32` result
+- Every function runs on MPS when available (otherwise skipped) and agrees with the CPU `float32` result
 - Mixing an accelerator tensor with CPU tensors → `ValueError` matching `"Device mismatch"` for all eleven
 - No function mutates any input tensor
 
@@ -142,7 +144,7 @@ Pin the documented formulas on small hand-computable fixtures, the algebraic ide
   - `ACCEL = {rtol: 1e-3, atol: 1e-3}` for accelerator `float32` comparisons against CPU `float32`.
 - Parameterise dtype/device and error-path tests over the eleven function names through a `_call(name, ...)` dispatcher, so each function is exercised without duplicating the case logic.
 - Reference formulas use `torch.linalg.inv`/`solve` on the **unjittered** `V`; identity tests that need an exact match reconstruct the jittered matrix with `_ridge(v)`.
-- Device tests follow the suite convention: pick `cuda` → `mps` → `pytest.skip("no accelerator available")` inline. MPS does not support `float64`, so the device-mismatch and accelerator tests build `float32` fixtures.
+- Device tests follow the suite convention: use MPS when available, call `pytest.skip("no accelerator available")` otherwise. MPS does not support `float64`, so the device-mismatch and accelerator tests build `float32` fixtures.
 - Do not modify the library and do not set the global default dtype inside tests: every fixture specifies `dtype` explicitly.
 
 ### 3.2 Test Structure

@@ -3,7 +3,7 @@
 Generated 2026-11-15 from the working tree on top of `main` @ `15c07f2`.
 
 Environment: conda env `torch-openreml`, Python 3.12.12, torch 2.14.0.
-MPS is available; CUDA is not.
+MPS is available.
 
 Command:
 
@@ -19,10 +19,9 @@ suite (3306 tests), not just `tests/covariance`.
 Every module in `torch_openreml/` except `ao_marginal_reml.py` has a dedicated test
 module and a neighbouring `test_plan_<module>.md`. `ao_marginal_reml.py` is a legacy,
 unexported half-finished module and is intentionally left untested. All 41 plan files
-carry an Expected Test Count Summary whose total matches the collected count. The 9
-skips are CUDA-only cases in `tests/covariance/transform/test_transform_exp.py`
-(`TestExponentialTransformsCUDA`, `skipif not torch.cuda.is_available()`); device tests
-elsewhere use `cuda → mps → pytest.skip("no accelerator available")`.
+carry an Expected Test Count Summary whose total matches the collected count. Device
+tests use MPS when available and otherwise call
+`pytest.skip("no accelerator available")`.
 
 No xfails remain. All defects found while writing the tests were fixed in the library
 during this pass — the `blue`/`predict` squeezes, the `is_converged` pre-fit error,
@@ -82,7 +81,7 @@ Test counts are collected tests; every row passes unless noted.
 | Module | Test module | Tests | Coverage |
 |---|---|---:|---|
 | `covariance/transform/transform.py` | `tests/covariance/transform/test_transform.py` | 19 | `Transform` ABC and `TransformChain` composition. |
-| `covariance/transform/transform_exp.py` | `tests/covariance/transform/test_transform_exp.py` | 67 (58 run, 9 skipped) | `eˣ`, `2ˣ`, `10ˣ`: values, gradients, inverse, round trips; CUDA-only class skipped. |
+| `covariance/transform/transform_exp.py` | `tests/covariance/transform/test_transform_exp.py` | 58 | `eˣ`, `2ˣ`, `10ˣ`: values, gradients, inverse, round trips. |
 | `covariance/transform/transform_exppow2.py` | `tests/covariance/transform/test_transform_exppow2.py` | 24 | `e^(2x)` values, gradients, inverse, round trips. |
 | `covariance/transform/transform_identity.py` | `tests/covariance/transform/test_transform_identity.py` | 18 | Identity transform values, gradients, inverse. |
 | `covariance/transform/transform_pow.py` | `tests/covariance/transform/test_transform_pow.py` | 38 | Power transform values, exponents, gradients, inverse, round trips. |

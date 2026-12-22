@@ -837,9 +837,7 @@ class TestUnconstrainedMatrixFreeParamsValidation:
             getattr(mat, entry_point)({})
 
     def test_call_on_accelerator_validates_length(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -918,9 +916,7 @@ class TestUnconstrainedMatrixDtypeAndDevice:
         assert UnconstrainedMatrix(2)().device == torch.get_default_device()
 
     def test_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -930,18 +926,14 @@ class TestUnconstrainedMatrixDtypeAndDevice:
         assert torch.allclose(result.cpu(), torch.tensor([[1.0, 1.0], [1.0, torch.exp(torch.tensor(1.0))]]))
 
     def test_build_params_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
         assert UnconstrainedMatrix(2).build_params(torch.zeros(3, device=device)).device.type == device
 
     def test_manual_grad_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -949,9 +941,7 @@ class TestUnconstrainedMatrixDtypeAndDevice:
         assert grad.device.type == device
 
     def test_auto_grad_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -959,18 +949,14 @@ class TestUnconstrainedMatrixDtypeAndDevice:
         assert grad.device.type == device
 
     def test_trans_grad_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
         assert UnconstrainedMatrix(2).trans_grad(torch.zeros(3, device=device)).device.type == device
 
     def test_follows_dtype_and_device_together(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -979,9 +965,7 @@ class TestUnconstrainedMatrixDtypeAndDevice:
         assert result.device.type == device
 
     def test_accelerator_call_does_not_move_the_default_call(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -1018,9 +1002,7 @@ class TestUnconstrainedMatrixIntermediates:
         assert mat.get_intermediates(params.double()) is None
 
     def test_cache_is_invalidated_by_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

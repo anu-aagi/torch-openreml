@@ -194,9 +194,7 @@ def _call(name, y, x, z, g, v):
 
 
 def _accelerator():
-    """Pick an accelerator in the suite's documented order."""
-    if torch.cuda.is_available():
-        return torch.device("cuda")
+    """Pick an available accelerator."""
     if torch.backends.mps.is_available():
         return torch.device("mps")
     pytest.skip("no accelerator available")
@@ -243,7 +241,7 @@ class TestPublicSurface:
             ("blup", ["y", "x", "z", "g", "v"]),
             ("cov_blup", ["x", "z", "g", "v"]),
             ("var_blup", ["x", "z", "g", "v"]),
-            ("loglik", ["y", "x", "v"]),
+            ("loglik", ["y", "x", "v", "include_constant"]),
             ("marginal_predict", ["y", "x", "v"]),
             ("marginal_residual", ["y", "x", "v"]),
             ("predict", ["y", "x", "z", "g", "v"]),
@@ -259,7 +257,11 @@ class TestPublicSurface:
 
         # Assert
         assert list(parameters) == expected_params
-        assert all(p.default is inspect.Parameter.empty for p in parameters.values())
+        expected_defaults = {"include_constant": False} if func_name == "loglik" else {}
+        assert all(
+            p.default is expected_defaults.get(name, inspect.Parameter.empty)
+            for name, p in parameters.items()
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -564,6 +566,18 @@ class TestLoglikValues:
 
         # Assert
         assert torch.allclose(value, expected, **FORMULA)
+
+    def test_include_constant_adds_gaussian_normalisation(self):
+        # Arrange
+        y, x, _, _, v = _exact_fixture()
+        base = loglik(y, x, v)
+        expected = base - 0.5 * (y.shape[0] - x.shape[1]) * math.log(2.0 * math.pi)
+
+        # Act
+        value = loglik(y, x, v, include_constant=True)
+
+        # Assert
+        assert torch.allclose(value, expected, **EXACT)
 
     def test_quadratic_form_equals_marginal_residual_inner_product(self):
         # Arrange

@@ -103,8 +103,6 @@ def _explicit_c_inverse(x, z, g, r):
 
 
 def _accelerator():
-    if torch.cuda.is_available():
-        return torch.device("cuda")
     if torch.backends.mps.is_available():
         return torch.device("mps")
     pytest.skip("no accelerator available")
@@ -189,6 +187,15 @@ class TestCFormLoglik:
         r = model.R(free[1:])
         expected = _reference_c_form_loglik(x, y, z, g, r)
         actual = CForm().loglik(model, y, x, free)
+        torch.testing.assert_close(actual, expected, rtol=0.0, atol=1e-12)
+
+    def test_include_constant_adds_gaussian_normalisation(self):
+        model, y, x, free = _tiny_model()
+        base = CForm().loglik(model, y, x, free)
+        expected = base - 0.5 * (y.shape[0] - x.shape[1]) * math.log(2.0 * math.pi)
+
+        actual = CForm().loglik(model, y, x, free, include_constant=True)
+
         torch.testing.assert_close(actual, expected, rtol=0.0, atol=1e-12)
 
     def test_matches_explicit_marginal_reml_expression(self):

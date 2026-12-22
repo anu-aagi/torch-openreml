@@ -22,6 +22,7 @@ Ensure correct construction from categorical variables, proper handling of level
 #### A. Class-Level Behavior
 
 - Constructor accepts one or many `list`, `tuple` or `pandas.Series` arguments, including a mix of the two types
+- Series values match by position even with repeated or unrelated row labels.
 - All arguments must have the same length (`ValueError`); a non-sequence argument raises `TypeError` naming its position
 - At least one argument is required; with none, construction fails with `IndexError`
 - An empty argument list produces zero rows and is rejected by the shape check (`ValueError`)
@@ -77,7 +78,7 @@ Ensure correct construction from categorical variables, proper handling of level
 - An empty dict input also follows the Torch defaults, since it carries no tensor to read from
 - A call that casts the matrix does not change the dtype of later default calls, nor the stored matrix or its column names
 - `build_params` and `trans_grad` follow the input dtype as well
-- Device tests pick `cuda` → `mps` → `pytest.skip("no accelerator available")` inline
+- Device tests use MPS when available and otherwise call `pytest.skip("no accelerator available")`
 
 #### H. `build_params` Behavior
 

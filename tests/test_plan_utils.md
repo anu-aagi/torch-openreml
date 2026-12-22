@@ -122,11 +122,12 @@ class TestGetDevice:
         assert get_device() == torch.get_default_device()
 
     def test_mismatch_raises(self):
+        if not torch.backends.mps.is_available():
+            pytest.skip("no MPS available")
         cpu = torch.tensor([1.0])
-        if torch.cuda.is_available():
-            cuda = torch.tensor([2.0], device="cuda")
-            with pytest.raises(ValueError, match="Device mismatch"):
-                get_device(cpu, cuda)
+        accelerated = torch.tensor([2.0], device="mps")
+        with pytest.raises(ValueError, match="Device mismatch"):
+            get_device(cpu, accelerated)
 
     def test_mismatch_with_different_cpu_tensors(self):
         # With one device type, should not raise
@@ -283,7 +284,7 @@ Do not need to execute.
 
 ## 4. Key Risks / Notes
 
-- **`get_device` mismatch testing**: Requires either two different physical devices (CPU + CUDA) or is untestable without CUDA. The test can use `pytest.mark.skipif` for CUDA tests.
+- **`get_device` mismatch testing**: Requires either two different physical devices (CPU + MPS) or is untestable without MPS. The test skips when MPS is unavailable.
 - **`numeric_to_design_matrix` and `len(x.shape) == 2`**: The code does `x.unsqueeze_(0)` if input is 2D — this is likely meant to handle `(1, n)` shapes by adding a leading dim, but `unsqueeze_(0)` adds a dim at position 0 which makes `(1, n)` → `(1, 1, n)`. This might be a bug (should be `squeeze` or reshaped differently). The test plan includes a test for 2D inputs to exercise this path.
 - **`interaction` with lists of non-strings**: The function doesn't enforce string elements — it just calls `sep.join(parts)` which will fail at runtime if elements aren't strings.
 

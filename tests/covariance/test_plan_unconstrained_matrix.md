@@ -94,7 +94,7 @@ Pin the parameter naming and ordering (`sigma^2_{i}_{j}` over the lower triangle
 - `__call__`, `build_params`, `manual_grad`, `auto_grad` and `trans_grad` follow the dtype of the supplied parameters (`float32`/`float64`)
 - The default dtype follows `torch.get_default_dtype()` at construction and a cast call does not change it
 - An integer parameter tensor is promoted to a float dtype because the diagonal transform is exponential; the result is still exactly symmetric
-- Accelerator tests (`cuda` → `mps` → `pytest.skip("no accelerator available")`) cover every public method, dtype preservation (`float16`), and non-mutation of later default calls
+- MPS tests (`pytest.skip("no accelerator available")` when unavailable) cover every public method, dtype preservation (`float16`), and non-mutation of later default calls
 
 #### J. Intermediate Cache
 
@@ -136,7 +136,7 @@ Pin the parameter naming and ordering (`sigma^2_{i}_{j}` over the lower triangle
 - Verify the two transform scales separately: diagonal `exp(2θ)`, off-diagonal raw `θ`; a single all-Identity custom spec is used when the intent is pure placement
 - Cross-check `manual_grad` against `auto_grad` with `torch.allclose` on all-free, mixed and custom-transform configurations, and check names independently
 - Keep spec-count enforcement in one class (`...SpecCount`); the constructor rejects too few and too many entries, and `n = 3` pins the `n(n+1)/2` formula
-- Repeat the dtype/device matrix on every public method using the inline `cuda` → `mps` → `skip` pattern
+- Repeat the dtype/device matrix on every public method using the inline MPS-or-skip pattern
 
 ### 3.2 Test Structure
 

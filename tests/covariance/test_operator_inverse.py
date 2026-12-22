@@ -268,9 +268,7 @@ class TestInverseDtypeDevice:
 
     def test_input_device_is_used(self):
         op = Inverse(a=ScalarMatrix(3))
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

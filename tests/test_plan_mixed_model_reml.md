@@ -95,6 +95,8 @@ Pin the public surface and constructor validation, the design/covariance assembl
 - Per-term accessors are dicts keyed by term name; the single-term values equal the joint quantities
 - `tree()` keys and values as in §C; `build_params(trans=True)` equals `exp(2 * build_params(trans=False))`; dict output keys match the free-parameter names
 - `loglik()` matches the last history entry and reports the backend
+- `loglik(..., include_constant=True)` adds `-(n-p)log(2π)/2`; the default
+  omits it, and the reported backend is unchanged
 
 #### H. Multi-Term Models
 
@@ -132,7 +134,7 @@ Pin the public surface and constructor validation, the design/covariance assembl
 - `V()` uses `float32`; `V(float64 params)` follows the parameter dtype
 - A full fit initialised with `float64` yields `float64` for BLUE, BLUP, predictions, covariances, log-likelihood and history
 - `optimize(init_values=None)` keeps the covariance default (`float32`) even when `y`/`x` are `float64`
-- A fit runs on the first available accelerator (`cuda` → `mps` → skip) and the results stay on that device
+- A fit runs on MPS when available (otherwise skipped) and the results stay on that device
 
 #### M. `john_alpha` Example Data
 
@@ -172,7 +174,7 @@ type from the computed scalar; that behaviour is asserted by a passing test.
   - Fixed-only: REML variance vs `e'e/(n-p)`, BLUE vs OLS.
 - Tolerances: `atol=1e-5` for the algebraic identities and closed forms; `atol=1e-4` for the `john_alpha` decomposition (72 observations, float32); loose bounds for recovery.
 - Optimizer tests assert convergence, finiteness, monotone improvement and plausible variance components, never exact parameter values.
-- Device tests follow the suite convention: pick `cuda` → `mps` → `pytest.skip("no accelerator available")` inline, and build the matrices inside `with torch.device(device):`.
+- Device tests follow the suite convention: use MPS when available, call `pytest.skip("no accelerator available")` otherwise, and build the matrices inside `with torch.device(device):`.
 - The former contract failures are ordinary passing tests now that the library fixes landed; no xfails remain in this module.
 
 ### 3.2 Test Structure

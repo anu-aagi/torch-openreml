@@ -49,7 +49,7 @@ Ensure the matrix is correctly constructed as the identity, exposes a completely
 - A call that casts the matrix does not change the dtype of later default calls
 - A dtype and a device that both differ from the defaults are followed together; the dtype used is one the accelerator supports (`float16`), since MPS rejects `float64` outright
 - `build_params` and `trans_grad` follow the input dtype as well
-- Device tests pick `cuda` → `mps` → `pytest.skip("no accelerator available")` inline
+- Device tests use MPS when available and otherwise call `pytest.skip("no accelerator available")`
 
 #### D. `build_params` Behavior
 

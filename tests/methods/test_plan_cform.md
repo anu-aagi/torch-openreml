@@ -58,6 +58,9 @@ covered as a regression and there are no xfails.
   the two algebraic forms agree
 - `loglik` agrees with `Marginal.loglik` within the residual jitter tolerance
   (`atol=1e-5`), since the marginal path jitters a composite `V` by `1e-6 I`
+- `loglik` and `loglik_from_tensors` accept `include_constant=False`; with
+  `True` they add the Gaussian normalisation constant `-(n-p)log(2π)/2`,
+  while the default value is unchanged
 - `loglik_from_tensors` accepts a supplied `r_inv`, a supplied `g_inv`, and
   both, and each variant reproduces the computed-inverse value to roundoff
 - `loglik_from_tensors` accepts supplied `g_chol`/`r_chol` factors and
@@ -147,8 +150,8 @@ covered as a regression and there are no xfails.
   float64
 - The tensor-level kernel follows its input dtype for float32 and float64
 - The model-aware entry point follows the free-parameter device; the test
-  picks `cuda` → `mps` → `pytest.skip("no accelerator available")` inline and
-  compares `device.type` because MPS reports `mps:0`
+  uses MPS when available, calls `pytest.skip("no accelerator available")`
+  otherwise, and compares `device.type` because MPS reports `mps:0`
 - A fixed-tensor `Z` is cast to the free-parameter dtype and device before
   the first product, so float32 parameters with a float64 design work and
   return float32 estimates

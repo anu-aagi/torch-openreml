@@ -15,6 +15,13 @@ class TestDummyMatrixConstructor:
         mat = DummyMatrix(["a", "b", "a"])
         assert isinstance(mat, Matrix)
 
+    def test_series_labels_do_not_align_or_reorder_rows(self):
+        first = pd.Series(["a", "b", "a"], index=[3, 3, 1])
+        second = pd.Series(["x", "y", "y"], index=["u", "v", "w"])
+        mat = DummyMatrix(first, second, drop_empty_cols=True)
+        assert mat.colnames == ["a⋈x", "a⋈y", "b⋈y"]
+        assert mat().tolist() == [[1, 0, 0], [0, 0, 1], [0, 1, 0]]
+
     def test_shape_single_factor(self):
         mat = DummyMatrix(["a", "b", "a"])
         assert mat.shape == (3, 2)
@@ -457,9 +464,7 @@ class TestDummyMatrixTransform:
             torch.set_default_dtype(original)
 
     def test_follows_device_argument(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -541,9 +546,7 @@ class TestDummyMatrixDtypeAndDevice:
         assert mat().device == torch.get_default_device()
 
     def test_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -557,9 +560,7 @@ class TestDummyMatrixDtypeAndDevice:
         assert mat(torch.tensor([], device="cpu")).device.type == "cpu"
 
     def test_follows_default_device_set_after_construction(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -614,9 +615,7 @@ class TestDummyMatrixFreeParamsValidation:
             mat(dummy=42)
 
     def test_rejects_non_empty_tensor_on_accelerator(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

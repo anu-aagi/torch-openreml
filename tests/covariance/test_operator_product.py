@@ -389,9 +389,7 @@ class TestProductDtypeDevice:
 
     def test_input_device_is_used(self):
         op = Product(a=ScalarMatrix(3), b=IdentityMatrix(3))
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

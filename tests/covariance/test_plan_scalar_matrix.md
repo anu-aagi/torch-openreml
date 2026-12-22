@@ -74,7 +74,7 @@ Ensure correct construction, forward evaluation, and gradient computation of the
 - The input dtype wins when it disagrees with the Torch default dtype
 - `build_params`, `trans_grad`, `grad`, `manual_grad` and `auto_grad` all follow the input dtype and device
 - A dtype and a device that both differ from the defaults are followed together; the accelerator dtype used is `float16`, since MPS rejects `float64` outright, and that rejection is pinned by its own MPS-only test
-- Device tests pick `cuda` → `mps` → `pytest.skip("no accelerator available")` inline
+- Device tests use MPS when available and otherwise call `pytest.skip("no accelerator available")`
 
 #### G. `build_params` Behavior
 

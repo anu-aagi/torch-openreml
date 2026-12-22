@@ -441,8 +441,8 @@ test that fails if its guard is removed:
 - Different values → `None`
 - **Same values, different dtype → `None`.** The dtype is compared explicitly, so an equal-valued
   tensor of another dtype cannot hit the entry. This test is the only thing that pins the guard down
-- **Same values, different device → `None`.** Same reasoning as dtype. Runs on `cuda` or `mps` via the
-  standard device-pick pattern. The guard must be checked *before* the value comparison, because
+- **Same values, different device → `None`.** Same reasoning as dtype. Runs on MPS when available and
+  is skipped otherwise. The guard must be checked *before* the value comparison, because
   `torch.equal` raises `RuntimeError` across devices rather than returning `False`
 - Different order, same values → `None`. Position is part of the key
 - Repeated values → `None` when compared against a vector of distinct values
@@ -635,8 +635,8 @@ consequence of the matrix being unsuitable for a factor.
   that the results agree
 - Cache tests must isolate each guard: use the *same values* with a different dtype or device, so the
   value comparison would succeed and only that guard can reject the entry
-- Device tests pick `cuda` → `mps` → `pytest.skip("no accelerator available")` inline, matching the
-  house style
+- Device tests use MPS when available and otherwise call `pytest.skip("no accelerator available")`,
+  matching the house style
 
 ### 3.2 Test Structure
 

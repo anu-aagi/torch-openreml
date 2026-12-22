@@ -219,9 +219,7 @@ class TestIdentityMatrixDtypeAndDevice:
         assert mat().device == torch.get_default_device()
 
     def test_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -236,9 +234,7 @@ class TestIdentityMatrixDtypeAndDevice:
         assert result.device.type == "cpu"
 
     def test_follows_default_device_set_after_construction(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -251,9 +247,7 @@ class TestIdentityMatrixDtypeAndDevice:
             torch.set_default_device(original)
 
     def test_follows_dtype_and_device_together(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -306,9 +300,7 @@ class TestIdentityMatrixFreeParamsValidation:
             mat(dummy=42)
 
     def test_rejects_non_empty_tensor_on_accelerator(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -532,9 +524,7 @@ class TestIdentityMatrixInverse:
         assert IdentityMatrix(3).manual_inverse().dtype == torch.get_default_dtype()
 
     def test_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

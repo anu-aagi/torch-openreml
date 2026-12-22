@@ -76,7 +76,7 @@ Ensure correct matrix-product evaluation, correct product-rule gradients for bot
 #### I. Dtype and Device Contract
 
 - Input parameter dtype wins (flat tensor and dict input)
-- Input device wins (`cuda` → `mps` → skip)
+- Input device wins (MPS when available, otherwise skipped)
 - Fixed tensor operand follows the input dtype, casting both down and up
 - With no parameters at all, Torch defaults are used
 
@@ -120,7 +120,7 @@ per-operand inverses.
 - Use small matrices with values verifiable by hand, and compare `manual_grad` against `auto_grad`
 - Compare against operand-by-operand evaluation (`a(params_a) @ b(params_b)`) rather than re-deriving transform arithmetic
 - Cover both trainable positions, fixed tensors in both positions, and one genuinely rectangular trainable pair
-- Follow the suite's dtype/device conventions: input dtype/device resolution, fixed-operand casting, inline `cuda` → `mps` → `pytest.skip`
+- Follow the suite's dtype/device conventions: input dtype/device resolution, fixed-operand casting, MPS-or-skip device tests
 
 ### 3.2 Test Structure
 
@@ -496,9 +496,7 @@ class TestProductDtypeDevice:
 
     def test_input_device_is_used(self):
         op = Product(a=ScalarMatrix(3), b=IdentityMatrix(3))
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

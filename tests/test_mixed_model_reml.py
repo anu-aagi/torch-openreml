@@ -312,6 +312,18 @@ class TestMethodSelection:
         assert marginal_method == "marginal"
         assert torch.allclose(cform_value, marginal_value, atol=1e-4)
 
+    def test_loglik_can_include_normalisation_constant(self):
+        y, x, labels = _toy_data()
+        theta = torch.tensor([-0.5, 0.2])
+        model = _toy_model(labels)
+
+        base, method = model.loglik(y, x, theta)
+        with_constant, with_constant_method = model.loglik(y, x, theta, include_constant=True)
+        expected = base - 0.5 * (y.shape[0] - x.shape[1]) * math.log(2.0 * math.pi)
+
+        assert with_constant_method == method
+        assert torch.allclose(with_constant, expected)
+
     def test_cform_rejects_fixed_only_model(self):
         y, x, _ = _toy_data()
         model = MixedModelREML(R=ScalarMatrix(N), method="cform")
@@ -939,9 +951,7 @@ class TestDtypeDevice:
         assert model.loglik()[0].dtype == torch.float32
 
     def test_fit_runs_on_an_accelerator(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

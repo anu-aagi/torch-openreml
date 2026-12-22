@@ -66,7 +66,7 @@ Ensure correct transpose evaluation for square and rectangular operands, correct
 #### H. Dtype and Device Contract
 
 - Input parameter dtype wins (flat tensor and dict input)
-- Input device wins (`cuda` → `mps` → skip)
+- Input device wins (MPS when available, otherwise skipped)
 - With no parameters at all, Torch defaults are used
 
 #### I. Tree Integration
@@ -136,7 +136,7 @@ exception is built and factorised densely; the composite is still the operand's 
 - Compare against the operand's own evaluation (`.T` for values, `.mT` for the 3D Jacobian) rather than re-deriving transform arithmetic
 - Use a rectangular trainable operand (`LowerTriangularMatrix(3, 2)`) so transposition is observably not a no-op in both value and gradient shape
 - Use a fixed design matrix (`DummyMatrix`) for the rectangular fixed case
-- Follow the suite's dtype/device conventions: input dtype/device resolution, inline `cuda` → `mps` → `pytest.skip`
+- Follow the suite's dtype/device conventions: input dtype/device resolution, MPS-or-skip device tests
 - For the `manual_cholesky` tests use a symmetric trainable operand (`AR1Matrix`) so its closed-form factor
   exists, a `Sum` operand to exercise the opt-in dense fallback, and a symmetric square operand without a
   closed form (`EqualEntryMatrix(2)`) to pin dense-fallback failure normalization
@@ -425,9 +425,7 @@ class TestTransposeDtypeDevice:
 
     def test_input_device_is_used(self):
         op = Transpose(a=ScalarMatrix(3))
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")

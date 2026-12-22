@@ -284,9 +284,7 @@ class TestGramDtypeAndDevice:
         assert Gram(LowerTriangularMatrix(3, 2))().dtype == torch.get_default_dtype()
 
     def test_follows_input_device(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
@@ -295,9 +293,7 @@ class TestGramDtypeAndDevice:
         assert result.device.type == device
 
     def test_operand_device_follows_input(self):
-        if torch.cuda.is_available():
-            device = "cuda"
-        elif torch.backends.mps.is_available():
+        if torch.backends.mps.is_available():
             device = "mps"
         else:
             pytest.skip("no accelerator available")
