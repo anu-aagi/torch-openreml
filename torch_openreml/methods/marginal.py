@@ -66,6 +66,8 @@ Classes:
     Marginal
 """
 
+import math
+
 import torch
 
 
@@ -123,7 +125,7 @@ class Marginal:
         """Reset the score history used by ``trace_approx='auto'``."""
         self._last_score_norm = None
 
-    def loglik(self, model, y, x, free_params):
+    def loglik(self, model, y, x, free_params, include_constant=False):
         r"""Evaluate the restricted log-likelihood for ``model``.
 
         This evaluates
@@ -138,12 +140,16 @@ class Marginal:
               \right),
 
         without forming the full projection matrix :math:`\symbf{P}`.
+        The value omits the Gaussian normalisation constant
+        :math:`-(n-p)\log(2\pi)/2` unless ``include_constant=True``.
 
         Args:
             model (MixedModelREML): Model supplying :math:`\symbf{V}`.
             y (torch.Tensor): Response vector of shape ``(n,)``.
             x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
             free_params (torch.Tensor): Free parameters of the model.
+            include_constant (bool, optional): Whether to include the Gaussian
+                normalisation constant. Defaults to ``False``.
 
         Returns:
             torch.Tensor: Scalar restricted log-likelihood.
@@ -155,10 +161,13 @@ class Marginal:
             raise ValueError("`model` must not be None.")
 
         data = self.preprocess_input(model, y, x, free_params, grad=False)
-        return self.loglik_from_tensors(**data)
+        return self.loglik_from_tensors(**data, include_constant=include_constant)
 
-    def loglik_from_tensors(self, x, y, v, v_inv=None):
+    def loglik_from_tensors(self, x, y, v, v_inv=None, include_constant=False):
         r"""Evaluate the marginal restricted log-likelihood from tensors.
+
+        The value omits the Gaussian normalisation constant
+        :math:`-(n-p)\log(2\pi)/2` unless ``include_constant=True``.
 
         Args:
             x: Fixed-effect design matrix of shape ``(n, p)``.
@@ -166,6 +175,8 @@ class Marginal:
             v: Marginal covariance matrix of shape ``(n, n)``.
             v_inv: Optional precomputed inverse of ``v``.  When supplied it is
             used instead of forming ``V^{-1}`` from a Cholesky factorisation.
+            include_constant (bool, optional): Whether to include the Gaussian
+                normalisation constant. Defaults to ``False``.
 
         Returns:
             torch.Tensor: Scalar restricted log-likelihood.
@@ -192,7 +203,10 @@ class Marginal:
         scalar["quad"] = (matrix["Y"].T @ matrix["V^{-1} Y"]).squeeze() - (vector["X^T V^{-1} y"].T @ vector["beta"]).squeeze()
         scalar["logdet_X"] = 2.0 * torch.log(torch.diagonal(matrix["L_X"])).sum()
         scalar["loglik"] = -0.5 * (scalar["logdet_V"] + scalar["logdet_X"] + scalar["quad"])
-        return scalar["loglik"]
+        value = scalar["loglik"]
+        if include_constant:
+            value = value - 0.5 * (y.shape[0] - x.shape[1]) * math.log(2.0 * math.pi)
+        return value
 
     def preprocess_input(self, model, y, x, free_params, grad=True):
         r"""Prepare :math:`\symbf{V}` and its derivatives for ``model``.

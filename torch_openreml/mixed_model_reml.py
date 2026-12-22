@@ -1387,10 +1387,11 @@ class MixedModelREML:
         updated = torch.clamp(free_params + delta * eta, min=lb, max=ub)
         return updated, updated - free_params
 
-    def loglik(self, y=None, x=None, free_params=None):
+    def loglik(self, y=None, x=None, free_params=None, include_constant=False):
         r"""Evaluate the restricted log-likelihood and report which method ran.
 
-        The value omits the constant :math:`-(n-p)\log(2\pi)/2`.
+        The value omits the constant :math:`-(n-p)\log(2\pi)/2` by default.
+        Set ``include_constant=True`` to include it.
         In automatic mode, the model tries CForm when it has random effects.
         If CForm raises a ``RuntimeError`` at a trial point, this method
         retries with Marginal without issuing a warning.
@@ -1403,6 +1404,8 @@ class MixedModelREML:
                 model order. Use ``"last"`` (the default) for the final iteration
                 or ``"best"`` for the highest recorded log-likelihood. Before
                 fitting, supply a tensor.
+            include_constant (bool, optional): Whether to include the Gaussian
+                normalisation constant. Defaults to ``False``.
 
         Returns:
             tuple: ``(loglik, method)``.  ``loglik`` is a scalar tensor with
@@ -1416,20 +1419,20 @@ class MixedModelREML:
         y, x = self._post_xy(y, x)
         free_params = self._post_free_params(free_params)
         if isinstance(self.method, CForm):
-            return self.method.loglik(self, y, x, free_params), "cform"
+            return self.method.loglik(self, y, x, free_params, include_constant=include_constant), "cform"
 
         if isinstance(self.method, Marginal):
-            return self.method.loglik(self, y, x, free_params), "marginal"
+            return self.method.loglik(self, y, x, free_params, include_constant=include_constant), "marginal"
 
         if self.method == "cform":
             if self._cform is None:
                 self._cform = CForm()
-            return self._cform.loglik(self, y, x, free_params), "cform"
+            return self._cform.loglik(self, y, x, free_params, include_constant=include_constant), "cform"
 
         if self.method == "marginal":
             if self._marginal is None:
                 self._marginal = Marginal()
-            return self._marginal.loglik(self, y, x, free_params), "marginal"
+            return self._marginal.loglik(self, y, x, free_params, include_constant=include_constant), "marginal"
 
         if self._cform is None:
             self._cform = CForm()
@@ -1437,12 +1440,12 @@ class MixedModelREML:
             self._marginal = Marginal()
 
         if not self._cform.eligible(self):
-            return self._marginal.loglik(self, y, x, free_params), "marginal"
+            return self._marginal.loglik(self, y, x, free_params, include_constant=include_constant), "marginal"
 
         try:
-            loglik = self._cform.loglik(self, y, x, free_params)
+            loglik = self._cform.loglik(self, y, x, free_params, include_constant=include_constant)
         except RuntimeError:
-            return self._marginal.loglik(self, y, x, free_params), "marginal"
+            return self._marginal.loglik(self, y, x, free_params, include_constant=include_constant), "marginal"
         return loglik, "cform"
 
     def optimize(

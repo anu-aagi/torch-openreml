@@ -80,6 +80,8 @@ Classes:
     CForm
 """
 
+import math
+
 import torch
 
 from torch_openreml.covariance import Matrix
@@ -115,7 +117,7 @@ class CForm:
             and model.V.num_free_params > 0
         )
 
-    def loglik(self, model, y, x, free_params):
+    def loglik(self, model, y, x, free_params, include_constant=False):
         r"""Evaluate the restricted log-likelihood for ``model``.
 
         This is the C-form log-likelihood
@@ -131,6 +133,8 @@ class CForm:
               \right),
 
         evaluated without forming :math:`\symbf{V}` or :math:`\symbf{P}`.
+        The value omits the Gaussian normalisation constant
+        :math:`-(n-p)\log(2\pi)/2` unless ``include_constant=True``.
 
         Args:
             model (MixedModelREML): Model supplying ``Z``, ``G`` and ``R``.
@@ -138,6 +142,8 @@ class CForm:
             x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
             free_params (torch.Tensor): Free parameters of the model, ordered as
                 ``[free_params_Z, free_params_G, free_params_R]``.
+            include_constant (bool, optional): Whether to include the Gaussian
+                normalisation constant. Defaults to ``False``.
 
         Returns:
             torch.Tensor: Scalar restricted log-likelihood.
@@ -149,10 +155,13 @@ class CForm:
         if not self.eligible(model):
             raise RuntimeError("CForm requires at least one random-effect term with free parameters.")
         tensor_dict = self.preprocess_input(model, y, x, free_params, grad=False)
-        return self.loglik_from_tensors(**tensor_dict)
+        return self.loglik_from_tensors(**tensor_dict, include_constant=include_constant)
 
-    def loglik_from_tensors(self, x, y, z, g, r, g_inv=None, r_inv=None, g_chol=None, r_chol=None):
+    def loglik_from_tensors(self, x, y, z, g, r, g_inv=None, r_inv=None, g_chol=None, r_chol=None, include_constant=False):
         r"""Evaluate the C-form restricted log-likelihood from tensors.
+
+        The value omits the Gaussian normalisation constant
+        :math:`-(n-p)\log(2\pi)/2` unless ``include_constant=True``.
 
         Args:
             x: Fixed-effect design matrix of shape ``(n, p)``.
@@ -174,6 +183,8 @@ class CForm:
                 ``r`` (``r_chol @ r_chol.T == r``).  When supplied it is
                 used for the log-determinant and, if ``r_inv`` is ``None``,
                 for the inverse; otherwise the factorisation is computed.
+            include_constant (bool, optional): Whether to include the Gaussian
+                normalisation constant. Defaults to ``False``.
 
         Returns:
             torch.Tensor: Scalar restricted log-likelihood.
@@ -207,7 +218,10 @@ class CForm:
         vector["W^T R^{-1} y"] = matrix["W"].T @ (matrix["R^{-1}"] @ matrix["Y"])
         scalar["quad"] = matrix["Y"] @ (matrix["R^{-1}"] @ matrix["Y"]) - vector["W^T R^{-1} y"] @ torch.cholesky_solve(vector["W^T R^{-1} y"].unsqueeze(-1), matrix["L_C"]).squeeze(-1)
         scalar["loglik"] = -0.5 * (scalar["logdet_C"] + scalar["logdet_R"] + scalar["logdet_G"] + scalar["quad"])
-        return scalar["loglik"]
+        value = scalar["loglik"]
+        if include_constant:
+            value = value - 0.5 * (y.shape[0] - x.shape[1]) * math.log(2.0 * math.pi)
+        return value
 
     def c_inverse_blocks(self, model, x, free_params):
         r"""Compute the blocks of the inverse coefficient matrix for ``model``.

@@ -50,6 +50,8 @@ Functions:
         Residuals after removing both fixed and random effects.
 """
 
+import math
+
 import torch
 from torch_openreml.utils import get_device, get_dtype
 
@@ -394,9 +396,9 @@ def residual(y, x, z, g, v):
     """
     return y - predict(y, x, z, g, v)
 
-def loglik(y, x, v):
+def loglik(y, x, v, include_constant=False):
     r"""
-    Evaluate the restricted log-likelihood up to an additive constant.
+    Evaluate the restricted log-likelihood up to an additive constant by default.
 
     .. math::
         \ell_R = -\frac{1}{2} \left(
@@ -411,11 +413,15 @@ def loglik(y, x, v):
     :math:`\symbf{y}^\top \symbf{P} \symbf{y}` is evaluated as
     :math:`\hat{\symbf{e}}^\top \symbf{V}^{-1} \hat{\symbf{e}}`, with
     :math:`\hat{\symbf{e}}` the marginal residuals.
+    The value omits the Gaussian normalisation constant
+    :math:`-(n-p)\log(2\pi)/2` unless ``include_constant=True``.
 
     Args:
         y (torch.Tensor): Response vector of shape ``(n,)``.
         x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
         v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
+        include_constant (bool, optional): Whether to include the Gaussian
+            normalisation constant. Defaults to ``False``.
 
     Returns:
         torch.Tensor: Scalar REML log-likelihood value.
@@ -453,4 +459,7 @@ def loglik(y, x, v):
     scalar["log |X^T V^{-1} X|"] = 2.0 * torch.sum(torch.log(torch.diag(matrix["L_{X^T V^{-1} X}"])))
     scalar["Y^T P Y"] = (matrix["e"].T @ matrix["V^{-1} e"]).squeeze()
 
-    return -0.5 * (scalar["log |V|"] + scalar["log |X^T V^{-1} X|"] + scalar["Y^T P Y"])
+    value = -0.5 * (scalar["log |V|"] + scalar["log |X^T V^{-1} X|"] + scalar["Y^T P Y"])
+    if include_constant:
+        value = value - 0.5 * (y.shape[0] - x.shape[1]) * math.log(2.0 * math.pi)
+    return value
