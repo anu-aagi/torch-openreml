@@ -1,6 +1,39 @@
 Changelog
 =========
 
+1.1.1 (2026-12-22) — GitHub release
+------------------------------------
+
+This release adds an lme4-style formula interface for Gaussian linear mixed
+models.
+
+New features
+~~~~~~~~~~~~
+
+* Added ``torch_openreml.lmer`` and ``torch_openreml.LmerModel`` for fitting
+  Gaussian linear mixed models from an lme4-style formula and a pandas
+  DataFrame. The interface includes ``parse_formula``, ``FormulaSpec``,
+  ``ModelDesign``, ``DesignInfo``, ``RandomDesignInfo``, ``FittedLmerModel``
+  and ``LmerSummary``. It builds the design matrices and covariance terms from
+  the formula, skips rows with missing model variables, ignores the pandas
+  index, and returns fixed-effect estimates, per-term BLUPs, fit summaries,
+  predictions and covariances. Predictions on new data handle repeated rows
+  and unseen random-effect levels.
+* ``MixedModelREML.loglik`` accepts ``include_constant`` to include the
+  Gaussian log-likelihood constant in the returned restricted log-likelihood.
+
+Documentation
+~~~~~~~~~~~~~
+
+* Added a vignette for the formula interface and a quick-start example, and
+  updated the API reference and existing vignettes.
+
+Testing
+~~~~~~~
+
+* Added ``tests/formula`` covering formula parsing, design matrix construction,
+  model fitting and prediction.
+
 1.1.0 (2026-12-15)
 ------------------
 

@@ -18,4 +18,4 @@ import torch_openreml.example_data
 
 from torch_openreml.formula import LmerModel, lmer
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
