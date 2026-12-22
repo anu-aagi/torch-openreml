@@ -10,7 +10,7 @@ Classes:
     FittedLmerModel:
         A fitted estimator with named estimates and predictions.
 
-The printable summary lives in :mod:`torch_openreml.formula.model_types`.
+The printable summary lives in :mod:`torch_openreml.formula.lme4.model_types`.
 """
 
 from functools import cached_property
@@ -21,10 +21,10 @@ import pandas as pd
 import torch
 
 from torch_openreml.mixed_model_reml import MixedModelREML
-from torch_openreml.formula.design import ModelDesign
-from torch_openreml.formula.model_types import LmerSummary
-from torch_openreml.formula.parser import parse_formula
-from torch_openreml.formula.prediction import predict_values
+from torch_openreml.formula.lme4.design import ModelDesign
+from torch_openreml.formula.lme4.model_types import LmerSummary
+from torch_openreml.formula.lme4.parser import parse_formula
+from torch_openreml.formula.lme4.prediction import predict_values
 
 
 class LmerModel:
@@ -33,7 +33,7 @@ class LmerModel:
     Each call to :meth:`build` or :meth:`fit` learns factor levels and
     contrasts from the supplied data. To reuse a fitted model's levels,
     contrasts and estimates for new observations, call
-    :meth:`~torch_openreml.formula.FittedLmerModel.predict`.
+    :meth:`~torch_openreml.formula.lme4.FittedLmerModel.predict`.
 
     Attributes:
         spec (FormulaSpec): Parsed response, fixed effects and random blocks.
@@ -44,7 +44,7 @@ class LmerModel:
 
         Args:
             formula (str): Two-sided formula accepted by
-                :func:`~torch_openreml.formula.parse_formula`.
+                :func:`~torch_openreml.formula.lme4.parse_formula`.
 
         Raises:
             TypeError: If ``formula`` is not a string.
@@ -97,7 +97,7 @@ class LmerModel:
             TypeError: If the frame or response has the wrong type.
             ValueError: If the design or rank policy is invalid, including
                 rank deficiency under ``rank_deficient="error"``. See
-                :meth:`~torch_openreml.formula.ModelDesign.build`.
+                :meth:`~torch_openreml.formula.lme4.ModelDesign.build`.
 
         Warns:
             RuntimeWarning: If redundant fixed-effect columns are dropped.
@@ -194,8 +194,8 @@ def lmer(formula, data, *, method="auto", dtype=torch.float64, device="cpu", ran
     * ``(1 | g/h)`` expands to ``(1 | g) + (1 | g:h)``. Numeric group
       identifiers are treated as levels.
 
-    See :func:`~torch_openreml.formula.parse_formula` for the grammar and
-    :class:`~torch_openreml.formula.ModelDesign` for the covariance construction.
+    See :func:`~torch_openreml.formula.lme4.parse_formula` for the grammar and
+    :class:`~torch_openreml.formula.lme4.ModelDesign` for the covariance construction.
 
     Args:
         formula (str): Two-sided formula with one numeric response.

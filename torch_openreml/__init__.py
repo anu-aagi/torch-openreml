@@ -16,6 +16,6 @@ import torch_openreml.utils
 import torch_openreml.covariance
 import torch_openreml.example_data
 
-from torch_openreml.formula import LmerModel, lmer
+from torch_openreml.formula.lme4 import LmerModel, lmer
 
 __version__ = "1.1.1"

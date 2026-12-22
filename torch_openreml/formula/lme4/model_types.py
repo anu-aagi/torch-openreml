@@ -14,7 +14,7 @@ import pandas as pd
 class LmerSummary:
     """Store a printable REML summary and its component tables.
 
-    Use :meth:`~torch_openreml.formula.FittedLmerModel.summary` to construct
+    Use :meth:`~torch_openreml.formula.lme4.FittedLmerModel.summary` to construct
     this object. Use ``print(report)`` to display the summary and
     ``report.fixed_effects`` to access the coefficient table. All identifiers
     are ordinary columns. You can export any table with ``index=False``.
@@ -25,7 +25,7 @@ class LmerSummary:
             ``Std. Error`` and ``t value`` for each retained coefficient.
         random_effects (dict): One table of predicted random effects per
             grouping expression, as returned by
-            :meth:`~torch_openreml.formula.FittedLmerModel.ranef`. For example,
+            :meth:`~torch_openreml.formula.lme4.FittedLmerModel.ranef`. For example,
             ``report.random_effects["gen"]`` gives the individual genotype
             predictions omitted from the printed summary.
         variance_components (pandas.DataFrame): ``Group``, ``Name``,

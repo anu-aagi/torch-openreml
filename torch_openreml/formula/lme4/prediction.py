@@ -8,13 +8,13 @@ random-effect design matrix for the new observations.
 Functions:
     predict_values:
         Evaluate the tensor returned or tabulated by
-        :meth:`~torch_openreml.formula.FittedLmerModel.predict`.
+        :meth:`~torch_openreml.formula.lme4.FittedLmerModel.predict`.
 """
 
 import torch
 
-from torch_openreml.formula.design import check_data
-from torch_openreml.formula.parser import parse_formula
+from torch_openreml.formula.lme4.design import check_data
+from torch_openreml.formula.lme4.parser import parse_formula
 
 
 def _select_re_columns(re_form, infos):

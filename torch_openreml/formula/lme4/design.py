@@ -21,7 +21,7 @@ import pandas as pd
 import torch
 
 from torch_openreml.covariance import Gram, IdentityMatrix, KroneckerProduct, LowerTriangularMatrix, ScalarMatrix
-from torch_openreml.formula.parser_types import Effects, FormulaSpec, RandomTerm
+from torch_openreml.formula.lme4.parser_types import Effects, FormulaSpec, RandomTerm
 
 
 def check_data(data, columns):
@@ -136,7 +136,7 @@ class DesignInfo:
         Args:
             effects (Effects): Use ``spec.fixed`` for fixed effects or
                 ``term.effects`` for a term in ``spec.random``, where
-                ``spec`` comes from :func:`~torch_openreml.formula.parse_formula`.
+                ``spec`` comes from :func:`~torch_openreml.formula.lme4.parse_formula`.
             data (pandas.DataFrame): Complete training rows containing the
                 columns named in ``effects.variables``. The index is ignored.
                 To choose a reference level, set ``categories`` on a pandas
@@ -420,7 +420,7 @@ class ModelDesign:
         y (torch.Tensor): Response vector of shape ``(n,)`` after omissions.
         X (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
         fixed_info (DesignInfo): Encoding of the retained fixed columns.
-        random_info (tuple): One :class:`~torch_openreml.formula.RandomDesignInfo`
+        random_info (tuple): One :class:`~torch_openreml.formula.lme4.RandomDesignInfo`
             per independent random block, in formula expansion order.
         Z_terms (dict): One design matrix per random term, keyed by block
             ID. Each matrix has ``n`` rows and ``q * m`` columns, one for
@@ -448,7 +448,7 @@ class ModelDesign:
 
         Args:
             spec (FormulaSpec): Two-sided specification from
-                :func:`~torch_openreml.formula.parse_formula`.
+                :func:`~torch_openreml.formula.lme4.parse_formula`.
             data (pandas.DataFrame): Supply the response, predictors and
                 group identifiers as named columns in any order. A missing
                 value in any of these columns excludes the row. The remaining
@@ -458,7 +458,7 @@ class ModelDesign:
             rank_deficient (str, optional): How to handle dependent fixed
                 columns. ``"drop"`` (default) drops redundant columns with a
                 warning. ``"error"`` stops construction. See
-                :meth:`~torch_openreml.formula.DesignInfo.reduce_to_full_rank`.
+                :meth:`~torch_openreml.formula.lme4.DesignInfo.reduce_to_full_rank`.
 
         Returns:
             ModelDesign: Designs and encodings before optimisation.

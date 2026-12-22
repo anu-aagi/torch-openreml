@@ -1,15 +1,15 @@
 """Parse lme4-style formulas without evaluating R or Python expressions.
 
-:func:`~torch_openreml.formula.parse_formula` expands interactions, nested
+:func:`~torch_openreml.formula.lme4.parse_formula` expands interactions, nested
 groups and independent random terms before examining any data. The design
 builder determines the number of coefficients from the observed levels.
 
-The parsed data types live in :mod:`torch_openreml.formula.parser_types`.
+The parsed data types live in :mod:`torch_openreml.formula.lme4.parser_types`.
 """
 
 import re
 
-from torch_openreml.formula.parser_types import Effects, FormulaSpec, RandomTerm
+from torch_openreml.formula.lme4.parser_types import Effects, FormulaSpec, RandomTerm
 
 
 _TOKEN = re.compile(r"`[^`]+`|(?:[^\W\d]|\.[^\W\d])[\w.]*|\|\||[01~+*():/|\-]")
@@ -216,7 +216,7 @@ def parse_formula(formula, *, one_sided=False):
 
     .. jupyter-execute::
 
-        from torch_openreml.formula import parse_formula
+        from torch_openreml.formula.lme4 import parse_formula
 
         spec = parse_formula("y ~ a*b + (1 | g/h)")
         print(spec.fixed.terms)
