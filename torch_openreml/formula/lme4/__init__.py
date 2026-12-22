@@ -36,7 +36,8 @@ Classes:
 """
 
 from torch_openreml.formula.lme4.design import DesignInfo, ModelDesign, RandomDesignInfo
-from torch_openreml.formula.lme4.model import FittedLmerModel, LmerModel, lmer
+from torch_openreml.formula.lme4.fitted_model import FittedLmerModel
+from torch_openreml.formula.lme4.model import LmerModel, lmer
 from torch_openreml.formula.lme4.model_types import LmerSummary
 from torch_openreml.formula.lme4.parser import parse_formula
 from torch_openreml.formula.lme4.parser_types import FormulaSpec
