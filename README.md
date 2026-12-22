@@ -25,10 +25,8 @@ algorithm on a PyTorch backend. It supports flexible specification of covariance
 through a modular system of matrices and operators, along with automatic or manual gradients and
 optional parameter transformations for constrained estimation.
 
-Unlike traditional mixed-model software, it does not provide a formula interface. Instead, users
-define the fixed- and random-effects design matrices and covariance structures directly in code.
-The library is focused purely on the computational and optimisation backend rather than model
-specification syntax.
+Use `lmer()` with a pandas DataFrame for common lme4-style models. Use `MixedModelREML`
+to specify design matrices and covariance structures directly. Both use the same AI-REML backend.
 
 ## Features
 
@@ -81,6 +79,38 @@ block and covariance, and $\mathbf{Z}(\boldsymbol{\theta})\mathbf{G}(\boldsymbol
 is assembled from those blocks.
 
 ## Quick start
+
+### Fit a formula
+
+The development version includes an lme4-style formula interface for Gaussian REML models.
+
+```python
+from torch_openreml import lmer
+from torch_openreml.example_data import john_alpha
+
+fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", data=john_alpha)
+print(fit.summary())
+print(fit.ranef()["gen"].head())
+
+new = john_alpha.head(5).drop(columns="yield")
+conditional = fit.predict(new)
+population = fit.predict(new, re_form="~0")
+genotype_adjusted = fit.predict(new, re_form="~(1 | gen)")
+new["estimate"] = conditional["predicted"].to_numpy()
+```
+
+Fitting and prediction use column values in input order and ignore pandas row labels.
+Result tables keep coefficient names and group levels in ordinary columns.
+Predictions include a zero-based `row` position and a `predicted` column.
+
+By default, `lmer()` drops redundant fixed-effect columns with a warning and
+records their names in `fit.fixed_info.dropped_columns`. Use
+`rank_deficient="error"` to raise a `ValueError` instead.
+
+The [formula guide](docs/source/vig/vig_formula.rst) covers categorical predictors, interactions,
+random slopes, nested groups, prediction on new levels and the supported syntax.
+
+### Specify matrices directly
 
 The example below fits `yield` from the bundled `john_alpha` dataset — a resolvable alpha lattice
 trial — with an intercept, a fixed effect for `rep`, a random intercept for `gen`, and a random
