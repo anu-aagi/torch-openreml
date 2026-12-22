@@ -14,7 +14,7 @@
 
    .. autosummary::
    
-      ~RandomDesignInfo.codes
+      ~RandomDesignInfo.group_index
    
    
 
@@ -28,6 +28,6 @@
       ~RandomDesignInfo.term_id
       ~RandomDesignInfo.term
       ~RandomDesignInfo.coefficients
-      ~RandomDesignInfo.levels
+      ~RandomDesignInfo.group_levels
    
    

@@ -64,7 +64,7 @@ information algorithm (AI-REML).
 
 Choose how to describe your model based on the data you have.
 
-* **Start with a DataFrame.** Use the :doc:`formula interface <api/formula>`
+* **Start with a DataFrame.** Use the :ref:`formula interface <vig_formula>`
   to name the response, predictors and groups. For example,
   ``yield ~ rep + (1 | gen)`` fits a fixed effect for replicate and a random
   intercept for each genotype.
