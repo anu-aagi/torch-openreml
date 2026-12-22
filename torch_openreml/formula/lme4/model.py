@@ -60,7 +60,13 @@ class LmerModel:
             model = LmerModel("yield ~ rep + (1 | gen) + (1 | rep:block)")
             design = model.build(john_alpha)
             print(design.fixed_info.column_names)
+
+        .. jupyter-execute::
+
             print({k: z.shape for k, z in design.Z_terms.items()})
+
+        .. jupyter-execute::
+
             fit = model.fit(john_alpha)
             print(fit.is_converged())
         """
@@ -251,7 +257,13 @@ def lmer(formula, data, *, method="auto", dtype=torch.float64, device="cpu", ran
 
         fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
         print(fit.summary())
+
+    .. jupyter-execute::
+
         print(fit.ranef()["gen"].head())
+
+    .. jupyter-execute::
+
         fit.predict(john_alpha.head(3))
     """
     return LmerModel(formula).fit(data, method=method, dtype=dtype, device=device, rank_deficient=rank_deficient, **options)
@@ -400,6 +412,9 @@ class FittedLmerModel:
 
             fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
             print(fit.ranef()["gen"].head())
+
+        .. jupyter-execute::
+
             print(fit.ranef()["rep:block"].head())
         """
         groups = {}
@@ -504,7 +519,13 @@ class FittedLmerModel:
             fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
             report = fit.summary()
             print(report.convergence)
+
+        .. jupyter-execute::
+
             print(report.fit_statistics["restricted_log_likelihood"])
+
+        .. jupyter-execute::
+
             report.fixed_effects
         """
         fixed = self.fixef()

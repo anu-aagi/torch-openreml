@@ -272,6 +272,9 @@ class Operator(Matrix):
                 x = Sum(ScalarMatrix(2), ScalarMatrix(2))
                 v_groups = x.build_operands(torch.tensor([1.0, 2.0]))
                 print(v_groups[0])
+
+            .. jupyter-execute::
+
                 print(v_groups[1])
         """
         if free_params is None:
@@ -610,8 +613,17 @@ class Operator(Matrix):
                 x = Sum(ScalarMatrix(2), ScalarMatrix(2))
                 grad_groups, grad_name_groups = x.operands_grad(torch.tensor([1.0, 2.0]))
                 print(grad_groups[0])
+
+            .. jupyter-execute::
+
                 print(grad_groups[1])
+
+            .. jupyter-execute::
+
                 print(grad_name_groups[0])
+
+            .. jupyter-execute::
+
                 print(grad_name_groups[1])
         """
         if free_params is None:
@@ -686,6 +698,9 @@ class Operator(Matrix):
                 x = Sum(ScalarMatrix(2), ScalarMatrix(2))
                 inverses = x.operands_manual_inverse(torch.tensor([1.0, 2.0]))
                 print(inverses[0])
+
+            .. jupyter-execute::
+
                 print(inverses[1])
         """
         if free_params is None:
@@ -775,6 +790,9 @@ class Operator(Matrix):
                 x = Sum(ScalarMatrix(2), ScalarMatrix(2))
                 factors = x.operands_manual_cholesky(torch.tensor([1.0, 2.0]))
                 print(factors[0])
+
+            .. jupyter-execute::
+
                 print(factors[1])
         """
         if free_params is None:

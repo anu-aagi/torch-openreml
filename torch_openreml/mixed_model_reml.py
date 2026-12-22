@@ -145,6 +145,9 @@ class MixedModelREML:
         reml = MixedModelREML(group=(z, ScalarMatrix(20)))
         names, estimates = reml.optimize(y, x)
         print(reml.is_converged())
+
+    .. jupyter-execute::
+
         reml.blup_per_term()["group"]
     """
 

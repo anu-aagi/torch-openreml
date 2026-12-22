@@ -118,6 +118,9 @@ class DesignInfo:
         design = LmerModel("yield ~ rep + (1 | gen)").build(john_alpha)
         info = design.fixed_info
         print(info.levels["rep"])
+
+    .. jupyter-execute::
+
         print(info.column_names[info.term_slices["rep"]])
     """
 

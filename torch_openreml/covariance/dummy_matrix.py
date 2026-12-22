@@ -69,18 +69,27 @@ class DummyMatrix(Matrix):
 
             mat = DummyMatrix(rep, block)
             print(mat())
+
+        .. jupyter-execute::
+
             print(mat.colnames)
 
         .. jupyter-execute::
 
             mat = DummyMatrix(rep, block, drop_first=True)
             print(mat())
+
+        .. jupyter-execute::
+
             print(mat.colnames)
 
         .. jupyter-execute::
 
             mat = DummyMatrix(rep, block, levels=[["rep1", "rep2", "rep3"], ["block1", "block2"]])
             print(mat())
+
+        .. jupyter-execute::
+
             print(mat.colnames)
 
         .. jupyter-execute::
@@ -89,12 +98,18 @@ class DummyMatrix(Matrix):
             levels = [["rep3", "rep1"], ["block1", "block2"]]
             mat = DummyMatrix(rep, block, levels=levels, lex_order=False)
             print(mat())
+
+        .. jupyter-execute::
+
             print(mat.colnames)
 
         .. jupyter-execute::
 
             mat = DummyMatrix(rep, block, levels=[["rep2", "rep1"], ["block1", "block2"]], lex_order=False, drop_empty_cols=True)
             print(mat())
+
+        .. jupyter-execute::
+
             print(mat.colnames)
         """
         for i, arg in enumerate(args):

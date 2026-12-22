@@ -220,7 +220,13 @@ def parse_formula(formula, *, one_sided=False):
 
         spec = parse_formula("y ~ a*b + (1 | g/h)")
         print(spec.fixed.terms)
+
+    .. jupyter-execute::
+
         print([term.group for term in spec.random])
+
+    .. jupyter-execute::
+
         print([term.label for term in parse_formula("y ~ x + (x || g)").random])
     """
     parser = _Parser(_tokenize(formula))
