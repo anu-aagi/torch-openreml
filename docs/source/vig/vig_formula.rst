@@ -172,7 +172,7 @@ includes both main effects and their interaction, ``rep:row``.
 
 .. jupyter-execute::
 
-    from torch_openreml.formula import parse_formula
+    from torch_openreml.formula.lme4 import parse_formula
 
     spec = parse_formula("yield ~ rep * row + (1 | gen) + (1 | rep:block)")
     print(spec.fixed.terms)
@@ -186,7 +186,7 @@ each replicate as well as each block within it, we could write
 Use ``+`` and ``-`` to add or remove terms and parentheses to group them.
 Enclose column names containing spaces in backticks. Calculate
 transformed predictors in the DataFrame before fitting. For the full
-list of supported terms, see :func:`~torch_openreml.formula.parse_formula`.
+list of supported terms, see :func:`~torch_openreml.formula.lme4.parse_formula`.
 
 Inspecting the design matrices
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

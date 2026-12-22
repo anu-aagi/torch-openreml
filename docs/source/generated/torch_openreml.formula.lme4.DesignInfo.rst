@@ -1,7 +1,7 @@
-﻿torch\_openreml.formula.DesignInfo
-==================================
+﻿torch\_openreml.formula.lme4.DesignInfo
+=======================================
 
-.. currentmodule:: torch_openreml.formula
+.. currentmodule:: torch_openreml.formula.lme4
 
 .. autoclass:: DesignInfo
 

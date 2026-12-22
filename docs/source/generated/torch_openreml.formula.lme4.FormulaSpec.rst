@@ -1,7 +1,7 @@
-﻿torch\_openreml.formula.FormulaSpec
-===================================
+﻿torch\_openreml.formula.lme4.FormulaSpec
+========================================
 
-.. currentmodule:: torch_openreml.formula
+.. currentmodule:: torch_openreml.formula.lme4
 
 .. autoclass:: FormulaSpec
 

@@ -1,38 +1,96 @@
 Changelog
 =========
 
-1.1.1 (2026-12-22) — GitHub release
-------------------------------------
+1.1.1 (2026-12-22)
+------------------
 
 This release adds an lme4-style formula interface for Gaussian linear mixed
-models.
+models and an option to include the Gaussian normalisation constant in
+the restricted log-likelihood.
 
 New features
 ~~~~~~~~~~~~
 
-* Added ``torch_openreml.lmer`` and ``torch_openreml.LmerModel`` for fitting
-  Gaussian linear mixed models from an lme4-style formula and a pandas
-  DataFrame. The interface includes ``parse_formula``, ``FormulaSpec``,
-  ``ModelDesign``, ``DesignInfo``, ``RandomDesignInfo``, ``FittedLmerModel``
-  and ``LmerSummary``. It builds the design matrices and covariance terms from
-  the formula, skips rows with missing model variables, ignores the pandas
-  index, and returns fixed-effect estimates, per-term BLUPs, fit summaries,
-  predictions and covariances. Predictions on new data handle repeated rows
-  and unseen random-effect levels.
-* ``MixedModelREML.loglik`` accepts ``include_constant`` to include the
-  Gaussian log-likelihood constant in the returned restricted log-likelihood.
+* ``torch_openreml.lmer`` fits a model by REML from a formula and a pandas
+  DataFrame. ``torch_openreml.LmerModel`` stores the parsed formula for
+  reuse across datasets. Its ``build`` method returns a ``ModelDesign`` with
+  the design matrices and covariance terms. Its ``fit`` method fits the
+  model with ``MixedModelREML``. Both methods default to ``torch.float64``
+  on the CPU.
+* ``torch_openreml.formula.parse_formula`` expands a formula into a
+  ``FormulaSpec`` without evaluating expressions. It supports interactions
+  (``:`` and ``*``), nested groups (``(1 | site/block)``) and backtick-quoted
+  column names. For numeric ``x``, ``(x | group)`` estimates the covariance
+  between the random intercept and slope. ``(x || group)`` fits them
+  independently.
+* ``ModelDesign`` omits rows with missing model variables and records the
+  zero-based positions of retained and omitted rows, ignoring the pandas
+  index. By default, ``rank_deficient="drop"`` drops linearly dependent
+  fixed-effect columns with a warning. ``rank_deficient="error"`` raises
+  ``ValueError``.
+
+  Strings, booleans and unordered pandas categoricals are factors. For a
+  main effect with an intercept, the first observed level in category
+  order is the reference. ``DesignInfo`` and ``RandomDesignInfo`` retain
+  the factor coding and group levels for prediction.
+* ``FittedLmerModel``, returned by ``lmer`` and ``LmerModel.fit``, exposes
+  fixed-effect estimates (``fixef``), their covariance matrix (``vcov``),
+  per-term BLUPs (``ranef``), variance components (``varcorr``), fitted
+  values (``fitted``) and residuals (``residuals``). Its ``summary`` method
+  returns an ``LmerSummary`` with fit statistics and convergence diagnostics.
+* ``FittedLmerModel.predict`` preserves the order of new observations,
+  including repeated rows. It includes all random effects by default.
+  ``re_form="~0"`` selects fixed effects alone and a formula such as
+  ``re_form="~(1 | group)"`` selects individual random effects.
+
+  Unseen groups raise an error by default. With ``allow_new_levels=True``,
+  their random effects contribute zero. New fixed-effect factor levels
+  still raise an error.
+* ``MixedModelREML.loglik`` and ``post.loglik`` (also exported as
+  ``torch_openreml.loglik``) accept ``include_constant=True`` to include
+  :math:`-(n-p)\log(2\pi)/2`, where :math:`n` is the number of observations
+  and :math:`p` is the number of fixed-effect columns. ``CForm`` and
+  ``Marginal`` accept the same option in ``loglik`` and ``loglik_from_tensors``.
+  The default remains ``False``. Formula summaries include the constant.
+
+Changes
+~~~~~~~
+
+* ``DummyMatrix`` now builds the indicator matrix directly in PyTorch
+  without an intermediate pandas DataFrame. It continues to pair values
+  from pandas Series by position, ignoring index labels.
+
+Bug fixes
+~~~~~~~~~
+
+* Fixed the quoting in the f-strings used by ``Matrix`` to report invalid
+  parameter specifications. The previous syntax prevented importing
+  ``torch_openreml`` on Python 3.10 and 3.11.
 
 Documentation
 ~~~~~~~~~~~~~
 
-* Added a vignette for the formula interface and a quick-start example, and
-  updated the API reference and existing vignettes.
+* Added a formula quick start to the README and documentation home page,
+  and a :doc:`formula API reference <api/formula>` with pages for the new
+  functions and classes.
+* Added :doc:`vig/vig_formula`, covering the ``john_alpha`` trial, random
+  intercepts and slopes, rank-deficient designs and prediction for new
+  groups.
+* Revised the guide for R users, technical notes, API examples and
+  matrix-based vignettes.
 
 Testing
 ~~~~~~~
 
-* Added ``tests/formula`` covering formula parsing, design matrix construction,
-  model fitting and prediction.
+* Added test modules and matching test plans under ``tests/formula`` for
+  parsing, design matrices, fitting and prediction. The fitting tests
+  compare the ``john_alpha`` and random-slope fits with lme4 reference
+  values.
+* Extended the ``MixedModelREML``, ``CForm``, ``Marginal`` and ``post`` tests
+  to check the Gaussian normalisation constant.
+* Added a ``DummyMatrix`` test for pandas Series with mismatched indexes.
+* Updated the device tests to use MPS when available and skip the
+  accelerator checks otherwise.
 
 1.1.0 (2026-12-15)
 ------------------

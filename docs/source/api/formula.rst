@@ -1,5 +1,8 @@
-Formula interface
-=================
+Formula interfaces
+==================
+
+lme4-style formulas
+-------------------
 
 Use ``lmer()`` to fit a linear mixed model from a formula and a pandas
 DataFrame. Use ``LmerModel`` to inspect the design matrices or fit the
@@ -11,10 +14,10 @@ examples.
 
    torch_openreml.lmer
    torch_openreml.LmerModel
-   torch_openreml.formula.FittedLmerModel
-   torch_openreml.formula.LmerSummary
-   torch_openreml.formula.parse_formula
-   torch_openreml.formula.FormulaSpec
-   torch_openreml.formula.ModelDesign
-   torch_openreml.formula.DesignInfo
-   torch_openreml.formula.RandomDesignInfo
+   torch_openreml.formula.lme4.FittedLmerModel
+   torch_openreml.formula.lme4.LmerSummary
+   torch_openreml.formula.lme4.parse_formula
+   torch_openreml.formula.lme4.FormulaSpec
+   torch_openreml.formula.lme4.ModelDesign
+   torch_openreml.formula.lme4.DesignInfo
+   torch_openreml.formula.lme4.RandomDesignInfo

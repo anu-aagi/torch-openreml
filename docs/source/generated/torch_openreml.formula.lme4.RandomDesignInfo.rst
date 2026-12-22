@@ -1,7 +1,7 @@
-﻿torch\_openreml.formula.RandomDesignInfo
-========================================
+﻿torch\_openreml.formula.lme4.RandomDesignInfo
+=============================================
 
-.. currentmodule:: torch_openreml.formula
+.. currentmodule:: torch_openreml.formula.lme4
 
 .. autoclass:: RandomDesignInfo
 

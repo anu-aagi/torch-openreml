@@ -1,7 +1,7 @@
-﻿torch\_openreml.formula.ModelDesign
-===================================
+﻿torch\_openreml.formula.lme4.ModelDesign
+========================================
 
-.. currentmodule:: torch_openreml.formula
+.. currentmodule:: torch_openreml.formula.lme4
 
 .. autoclass:: ModelDesign
 

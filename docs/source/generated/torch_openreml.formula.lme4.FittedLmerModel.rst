@@ -1,7 +1,7 @@
-﻿torch\_openreml.formula.FittedLmerModel
-=======================================
+﻿torch\_openreml.formula.lme4.FittedLmerModel
+============================================
 
-.. currentmodule:: torch_openreml.formula
+.. currentmodule:: torch_openreml.formula.lme4
 
 .. autoclass:: FittedLmerModel
 

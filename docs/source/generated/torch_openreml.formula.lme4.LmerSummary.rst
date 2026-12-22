@@ -1,7 +1,7 @@
-﻿torch\_openreml.formula.LmerSummary
-===================================
+﻿torch\_openreml.formula.lme4.LmerSummary
+========================================
 
-.. currentmodule:: torch_openreml.formula
+.. currentmodule:: torch_openreml.formula.lme4
 
 .. autoclass:: LmerSummary
 
