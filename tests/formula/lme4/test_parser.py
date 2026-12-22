@@ -1,6 +1,6 @@
 import pytest
 
-from torch_openreml.formula import parse_formula
+from torch_openreml.formula.lme4 import parse_formula
 
 
 def test_precedence_subtraction_and_duplicates():
