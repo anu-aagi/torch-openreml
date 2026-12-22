@@ -27,10 +27,10 @@ class FittedLmerModel:
     when changing training data or covariance parameters.
 
     Result tables store identifiers in columns and ignore the pandas index.
-    In fitted values, residuals and predictions, ``row`` gives the original
-    zero-based position in the relevant input DataFrame. For example, if
-    fitting skips the second of three rows, the training results have
-    ``row`` values ``[0, 2]``.
+    Fitted values, residuals and predictions return one value column.
+    Training results follow ``design.row_positions``: if fitting skips the
+    second of three rows, there are two values, for positions ``0`` and
+    ``2``.
 
     Attributes:
         design (ModelDesign): Training tensors, covariance objects and row positions.
@@ -323,10 +323,10 @@ class FittedLmerModel:
             + \sum_i \symbf{Z}_i\widehat{\symbf{u}}_i.
 
         Returns:
-            pandas.DataFrame: ``fitted`` gives the predicted response.
-            ``row`` gives the original row number, counting from zero and
-            ignoring the pandas index. If fitting skipped the second of
-            three observations, the row numbers are ``[0, 2]``.
+            pandas.DataFrame: One ``fitted`` value per observation used
+            for fitting, in the order of :attr:`design.row_positions`.
+            If fitting skipped the second of three observations, there
+            are two values, for positions ``0`` and ``2``.
         """
         return self.predict().rename(columns={"predicted": "fitted"})
 
@@ -346,10 +346,10 @@ class FittedLmerModel:
 
         Returns:
             pandas.DataFrame: One ``residual`` per observation used for
-            fitting. The ``row`` column gives the same zero-based row
-            numbers as :meth:`fitted`. Skipped observations have no entry.
+            fitting, in the same order as :meth:`fitted`. Skipped
+            observations have no entry.
         """
-        return pd.DataFrame({"row": self.design.row_positions, "residual": self._residuals().cpu().numpy()})
+        return pd.DataFrame({"residual": self._residuals().cpu().numpy()})
 
     def predict(self, newdata=None, *, re_form=None, allow_new_levels=False, return_type="dataframe"):
         r"""Predict responses for the training data or for new observations.
@@ -394,10 +394,9 @@ class FittedLmerModel:
 
         Returns:
             pandas.DataFrame or torch.Tensor: The default table gives
-            the predicted response in ``predicted`` and the original row
-            number in ``row``. Row numbers start at zero in ``newdata``
-            or, if omitted, in the training data. Training predictions
-            skip any rows excluded from the fit.
+            the predicted response in ``predicted``, one row per predicted
+            observation. Training predictions skip any rows excluded from
+            the fit and follow the order of :attr:`design.row_positions`.
 
             With ``return_type="tensor"``, the result is a vector of
             shape ``(n,)`` on the fitted device, with one value per
@@ -415,8 +414,8 @@ class FittedLmerModel:
             ``newdata["predicted"] = fit.predict(newdata)["predicted"].to_numpy()``.
             This keeps each prediction with its observation even when the
             DataFrame has custom or repeated index labels. For training
-            data with skipped rows, use the returned ``row`` numbers to
-            find the corresponding observations with ``iloc``.
+            data, ``fit.design.row_positions`` maps each prediction to its
+            original observation.
 
         Example:
 
@@ -437,5 +436,4 @@ class FittedLmerModel:
         result = predict_values(self, newdata, re_form, allow_new_levels)
         if return_type == "tensor":
             return result
-        positions = self.design.row_positions if newdata is None else range(len(newdata))
-        return pd.DataFrame({"row": positions, "predicted": result.cpu().numpy()})
+        return pd.DataFrame({"predicted": result.cpu().numpy()})
