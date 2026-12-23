@@ -184,6 +184,13 @@ def lmer(formula, data, *, method="auto", dtype=torch.float64, device="cpu", ran
     * ``(x | g)`` fits a correlated intercept and slope. Use ``(0 + x | g)``
       for the slope alone or ``(x || g)`` for independent numeric effects.
       Write ``x + (x | g)`` to include a population slope as well.
+    * ``us(x | g)`` is equivalent to ``(x | g)``. The tag ``diag(x | g)``
+      sets correlations to zero and allows factor predictors.
+    * ``cs(0 + f | g)`` fits a common correlation and ``ar1(0 + f | g)``
+      uses lag in coefficient order. Both require at least two columns.
+      By default, ``cs`` and ``diag`` estimate separate variances for each
+      coefficient. Use ``hom=TRUE`` to share one variance. For ``ar1``, a
+      common variance is the default. Use ``hom=FALSE`` for separate variances.
     * ``(1 | g/h)`` expands to ``(1 | g) + (1 | g:h)``. Numeric group
       identifiers are treated as levels.
 

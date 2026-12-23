@@ -12,7 +12,7 @@ import re
 from torch_openreml.formula.lme4.parser_types import Effects, FormulaSpec, RandomTerm
 
 
-_TOKEN = re.compile(r"`[^`]+`|(?:[^\W\d]|\.[^\W\d])[\w.]*|\|\||[01~+*():/|\-]")
+_TOKEN = re.compile(r"`[^`]+`|(?:[^\W\d]|\.[^\W\d])[\w.]*|\|\||[01~+*():/,=|\-]")
 
 
 def _tokenize(formula):
@@ -33,7 +33,7 @@ def _tokenize(formula):
 
 
 def _column_name(token):
-    if token is None or token in ("0", "1") or token[0] in "~+*():/|-":
+    if token is None or token in ("0", "1") or token[0] in "~+*():/,=|-":
         raise ValueError(f"Expected a column name, got {token!r}")
     return token.strip("`")
 
@@ -109,7 +109,7 @@ class _Parser:
         while True:
             if self.current_token in ("1", "0"):
                 self.intercept = (self.consume_token() == "1") == (sign == "+")
-            elif allow_random and self.current_token == "(" and self._current_group_has_bar():
+            elif allow_random and self._starts_random_term():
                 if sign == "-":
                     raise ValueError("Subtracting random terms is unsupported")
                 self.parse_random_term()
@@ -125,7 +125,11 @@ class _Parser:
             sign = self.consume_token()
         return terms
 
-    def _current_group_has_bar(self):
+    def _starts_random_term(self):
+        if self.current_token in ("us", "diag", "cs", "ar1"):
+            return self.pos + 1 < len(self.tokens) and self.tokens[self.pos + 1] == "("
+        if self.current_token != "(":
+            return False
         depth = 0
         for tok in self.tokens[self.pos :]:
             if tok == "(":
@@ -151,12 +155,17 @@ class _Parser:
         return effects
 
     def parse_random_term(self):
+        tag = None if self.current_token == "(" else self.consume_token()
         self.expect_token("(")
         start = self.pos
         while self.current_token not in ("|", "||"):
+            if self.current_token is None:
+                raise ValueError("Expected a random-effect bar")
             self.consume_token()
         effects = self._parse_effects_from_tokens(self.tokens[start : self.pos])
         split = self.consume_token() == "||"
+        if tag and split:
+            raise ValueError("Use a single bar inside a covariance tag")
         if not effects.intercept and not effects.terms:
             raise ValueError("A random term must have at least one coefficient")
         if split:
@@ -166,13 +175,24 @@ class _Parser:
             blocks = [effects]
 
         # g/h/k expands to g, g:h, g:h:k. Use tuples to avoid label collisions.
+        groups = []
         group = [_column_name(self.consume_token())]
         while self.current_token in (":", "/"):
             if self.consume_token() == "/":
-                self.random.extend(RandomTerm(b, tuple(group), split) for b in blocks)
+                groups.append(tuple(group))
             group.append(_column_name(self.consume_token()))
+        groups.append(tuple(group))
+        hom = None
+        if tag in ("diag", "cs", "ar1") and self.current_token == ",":
+            self.consume_token()
+            self.expect_token("hom")
+            self.expect_token("=")
+            value = self.consume_token()
+            if value not in ("TRUE", "FALSE", "True", "False"):
+                raise ValueError("hom must be TRUE or FALSE")
+            hom = value.upper() == "TRUE"
         self.expect_token(")")
-        self.random.extend(RandomTerm(b, tuple(group), split) for b in blocks)
+        self.random.extend(RandomTerm(b, g, split, tag, hom) for g in groups for b in blocks)
 
 
 def parse_formula(formula, *, one_sided=False):
@@ -193,11 +213,12 @@ def parse_formula(formula, *, one_sided=False):
     ``(1 | g/h)`` expands to ``(1 | g) + (1 | g:h)``. Double bars
     split the intercept and slope into separate blocks, so ``(x || g)``
     expands to ``(1 | g) + (0 + x | g)``. The design builder checks
-    that slopes specified with ``||`` are numeric.
+    that slopes specified with ``||`` are numeric. Single-bar terms accept
+    the covariance tags ``us``, ``diag``, ``cs`` and ``ar1``.
 
     Args:
         formula (str): Model formula, or a one-sided formula when
-            ``one_sided=True``. Calls, powers and the ``.`` shorthand
+            ``one_sided=True``. Other calls, powers and the ``.`` shorthand
             are unsupported.
         one_sided (bool, optional): Defaults to ``False`` for a model
             formula with a response. Set to ``True`` to parse a prediction

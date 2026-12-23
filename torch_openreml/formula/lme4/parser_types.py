@@ -51,13 +51,22 @@ class RandomTerm:
     effects: Effects
     group: Term
     split: bool = False
+    covariance: str | None = None
+    """Explicit covariance tag, or None for an ordinary bar term."""
+    hom: bool | None = None
+    """Optional common-variance override for diag, cs and ar1."""
+
+    @property
+    def homogeneous(self):
+        return self.hom if self.hom is not None else self.covariance == "ar1"
 
     @property
     def label(self):
         """str: Expanded block with an explicit intercept flag and a single bar."""
         terms = ["1" if self.effects.intercept else "0"]
         terms.extend(":".join(t) for t in self.effects.terms)
-        return f"({' + '.join(terms)} | {':'.join(self.group)})"
+        option = "" if self.hom is None else f", hom = {str(self.hom).upper()}"
+        return f"{self.covariance or ''}({' + '.join(terms)} | {':'.join(self.group)}{option})"
 
 
 @dataclass(frozen=True)
