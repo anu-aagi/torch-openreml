@@ -99,7 +99,8 @@ def test_summary_tables_and_mask(slopes):
     m = lmer("y ~ x + (x | g)", slopes)
     summary = m.summary()
     assert summary.fit_statistics["omitted"] == 1
-    assert 3 not in m.fitted()["row"].tolist()
+    assert 3 not in m.design.row_positions
+    assert len(m.fitted()) == len(m.residuals()) == len(m.design.row_positions)
     expected = m.residuals()["residual"].median() / m.varcorr().sdcor.iloc[-1]
     assert summary.scaled_residuals["Median"].item() == pytest.approx(expected)
     assert summary.random_effects["g"].equals(m.ranef()["g"])

@@ -10,8 +10,10 @@ from torch_openreml.example_data import john_alpha
 def test_partial_and_full_prediction(slopes, term):
     m = lmer("y ~ x + " + term, slopes)
     rows = slopes.iloc[[1, 6, 1, 0]].drop(columns="y")
-    assert m.predict(rows)["row"].tolist() == [0, 1, 2, 3]
-    assert m.predict(rows)["predicted"].tolist() == pytest.approx(
+    predicted = m.predict(rows)
+    assert predicted.columns.tolist() == ["predicted"]
+    assert predicted.index.tolist() == [0, 1, 2, 3]
+    assert predicted["predicted"].tolist() == pytest.approx(
         m.fitted()["fitted"].iloc[[1, 6, 1, 0]].tolist()
     )
     assert (m.residuals()["residual"] + m.fitted()["fitted"]).tolist() == pytest.approx(
@@ -92,10 +94,10 @@ def test_input_index_labels_do_not_affect_fit_or_row_positions(slopes):
         (model.residuals(), "residual"),
         (model.predict(), "predicted"),
     ]:
-        assert table.columns.tolist() == ["row", value]
-        assert table["row"].tolist() == list(model.design.row_positions)
+        assert table.columns.tolist() == [value]
+        assert table.index.tolist() == list(range(len(model.design.row_positions)))
     new = slopes.iloc[[1, 2, 0]]
-    assert model.predict(new)["row"].tolist() == [0, 1, 2]
+    assert model.predict(new).index.tolist() == [0, 1, 2]
     pd.testing.assert_frame_equal(model.predict(new), ref.predict(new.reset_index(drop=True)))
     pd.testing.assert_frame_equal(model.ranef()["g"], ref.ranef()["g"])
 
