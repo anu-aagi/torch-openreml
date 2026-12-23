@@ -20,7 +20,11 @@ import warnings
 import pandas as pd
 import torch
 
-from torch_openreml.covariance import Gram, IdentityMatrix, KroneckerProduct, LowerTriangularMatrix, ScalarMatrix
+from torch_openreml.covariance import (
+    AR1Matrix, CompoundSymmetricMatrix, CovariancePropagation, DiagonalMatrix,
+    EquicorrelationMatrix, Gram, IdentityMatrix, KroneckerProduct, LowerTriangularMatrix, ScalarMatrix,
+)
+from torch_openreml.covariance.transform import TransformExp
 from torch_openreml.formula.lme4.parser_types import Effects, FormulaSpec, RandomTerm
 
 
@@ -435,6 +439,40 @@ class RandomDesignInfo:
         return indices
 
 
+def _term_covariance(term, p, m):
+    """Build Sigma kron I_m in coefficient-major design order."""
+    tag = term.covariance
+    if p == 1:
+        if tag in ("cs", "ar1"):
+            raise ValueError(f"{tag} requires at least two random coefficients per group")
+        return ScalarMatrix(m)
+    if tag in (None, "us"):
+        lower = LowerTriangularMatrix(p, p)
+        for row in range(p):
+            for col in range(row):
+                lower.set_param_specs(f"L_{row}_{col}", default=torch.zeros(1))
+        sigma = Gram(lower, gram_type="xxt")
+    elif tag == "diag":
+        sigma = ScalarMatrix(p) if term.homogeneous else DiagonalMatrix(p)
+    elif tag in ("cs", "ar1"):
+        if term.homogeneous:
+            sigma = CompoundSymmetricMatrix(p) if tag == "cs" else AR1Matrix(p)
+        else:
+            # D R D with log standard deviations and a unit diagonal in R.
+            scales = DiagonalMatrix(p)
+            for name in scales.free_param_names:
+                scales.set_param_specs(name, trans=TransformExp())
+            if tag == "cs":
+                correlation = EquicorrelationMatrix(p)
+            else:
+                correlation = AR1Matrix(p)
+                correlation.set_param_specs("sigma^2", fixed=True, default=torch.zeros(1))
+            sigma = CovariancePropagation(scales=scales, correlation=correlation)
+    else:
+        raise ValueError(f"Unknown covariance tag {tag!r}")
+    return KroneckerProduct(covariance=sigma, group=IdentityMatrix(m))
+
+
 @dataclass
 class ModelDesign:
     r"""Store the response, design matrices and covariances for a model.
@@ -643,13 +681,6 @@ class ModelDesign:
             z = y.new_zeros(len(y), p, m)
             z.scatter_(2, group_index[:, None, None].expand(-1, p, 1), w.unsqueeze(-1))
             designs[key] = z.reshape(len(y), p * m)
-            if p == 1:
-                covariances[key] = ScalarMatrix(m)
-            else:
-                lower = LowerTriangularMatrix(p, p)
-                for row in range(p):
-                    for col in range(row):
-                        lower.set_param_specs(f"L_{row}_{col}", default=torch.zeros(1))
-                covariances[key] = KroneckerProduct(covariance=Gram(lower, gram_type="xxt"), group=IdentityMatrix(m))
+            covariances[key] = _term_covariance(term, p, m)
             infos.append(info)
         return cls(spec, retained, dropped, y, x, fixed, tuple(infos), designs, covariances, ScalarMatrix(len(y)))
