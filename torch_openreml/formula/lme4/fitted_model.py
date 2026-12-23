@@ -119,6 +119,16 @@ class FittedLmerModel:
             columns form the square covariance matrix. Both axes follow
             the order in :meth:`fixef`. For the numeric tensor, use
             :meth:`~torch_openreml.MixedModelREML.cov_blue`.
+
+        Example:
+
+        .. jupyter-execute::
+
+            from torch_openreml import lmer
+            from torch_openreml.example_data import john_alpha
+
+            fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
+            fit.vcov()
         """
         names = self.fixed_info.column_names
         table = pd.DataFrame(self.reml.cov_blue().cpu().numpy(), columns=names)
@@ -161,11 +171,11 @@ class FittedLmerModel:
             from torch_openreml.example_data import john_alpha
 
             fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
-            print(fit.ranef()["gen"].head())
+            fit.ranef()["gen"].head()
 
         .. jupyter-execute::
 
-            print(fit.ranef()["rep:block"].head())
+            fit.ranef()["rep:block"].head()
         """
         groups = {}
         for info in self.random_info:
@@ -224,6 +234,16 @@ class FittedLmerModel:
               ``var2`` denotes a variance.
             * ``vcov`` contains the variance or covariance. ``sdcor`` gives
               the corresponding standard deviation or correlation.
+
+        Example:
+
+        .. jupyter-execute::
+
+            from torch_openreml import lmer
+            from torch_openreml.example_data import john_alpha
+
+            fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
+            fit.varcorr()
         """
         return pd.DataFrame(self._variance_rows(), columns=["term", "grp", "var1", "var2", "vcov", "sdcor"])
 
@@ -268,11 +288,11 @@ class FittedLmerModel:
 
             fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
             report = fit.summary()
-            print(report.convergence)
+            report.convergence
 
         .. jupyter-execute::
 
-            print(report.fit_statistics["restricted_log_likelihood"])
+            report.fit_statistics["restricted_log_likelihood"]
 
         .. jupyter-execute::
 
@@ -327,6 +347,16 @@ class FittedLmerModel:
             for fitting, in the order of :attr:`design.row_positions`.
             If fitting skipped the second of three observations, there
             are two values, for positions ``0`` and ``2``.
+
+        Example:
+
+        .. jupyter-execute::
+
+            from torch_openreml import lmer
+            from torch_openreml.example_data import john_alpha
+
+            fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
+            fit.fitted()
         """
         return self.predict().rename(columns={"predicted": "fitted"})
 
@@ -348,6 +378,16 @@ class FittedLmerModel:
             pandas.DataFrame: One ``residual`` per observation used for
             fitting, in the same order as :meth:`fitted`. Skipped
             observations have no entry.
+
+        Example:
+
+        .. jupyter-execute::
+
+            from torch_openreml import lmer
+            from torch_openreml.example_data import john_alpha
+
+            fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
+            fit.residuals()
         """
         return pd.DataFrame({"residual": self._residuals().cpu().numpy()})
 
@@ -425,11 +465,10 @@ class FittedLmerModel:
             from torch_openreml.example_data import john_alpha
 
             fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
-            new = john_alpha.take([2, 0, 2])[["gen", "block", "rep", "plot"]].copy()
+            new = john_alpha[["rep", "gen", "block"]].head(3)
             new["conditional"] = fit.predict(new)["predicted"].to_numpy()
-            fixed = fit.predict(new[["rep"]], re_form="~0")
-            new["population"] = fixed["predicted"].to_numpy()
-            new[["plot", "conditional", "population"]]
+            new["population"] = fit.predict(new, re_form="~0")["predicted"].to_numpy()
+            new
         """
         if return_type not in ("dataframe", "tensor"):
             raise ValueError("return_type must be 'dataframe' or 'tensor'")

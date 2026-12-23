@@ -18,41 +18,100 @@ class LmerSummary:
     this object. Use ``print(report)`` to display the summary and
     ``report.fixed_effects`` to access the coefficient table. All identifiers
     are ordinary columns. You can export any table with ``index=False``.
-
-    Attributes:
-        formula (str): Original model formula.
-        fixed_effects (pandas.DataFrame): ``Coefficient``, ``Estimate``,
-            ``Std. Error`` and ``t value`` for each retained coefficient.
-        random_effects (dict): One table of predicted random effects per
-            grouping expression, as returned by
-            :meth:`~torch_openreml.formula.lme4.FittedLmerModel.ranef`. For example,
-            ``report.random_effects["gen"]`` gives the individual genotype
-            predictions omitted from the printed summary.
-        variance_components (pandas.DataFrame): ``Group``, ``Name``,
-            ``Variance`` and ``Std. Dev.``, including the residual variance.
-        correlations (pandas.DataFrame): ``Group``, ``var1``, ``var2`` and
-            ``Correlation`` for pairs of coefficients in the same block.
-        scaled_residuals (pandas.DataFrame): Minimum, quartiles and maximum
-            of conditional residuals divided by the residual standard deviation.
-        groups (dict): Number of distinct groups in the retained training
-            rows for each grouping expression.
-        fit_statistics (dict): ``observations`` counts retained rows and
-            ``omitted`` counts excluded rows. The other keys are
-            ``fixed_coefficients``, ``random_coefficients``,
-            ``variance_parameters`` and ``restricted_log_likelihood``.
-        convergence (dict): Last numerical ``method``, ``converged`` flag
-            and number of ``iterations``.
     """
 
     formula: str
+    """Original model formula.
+
+    .. jupyter-execute::
+
+        from torch_openreml import lmer
+        from torch_openreml.example_data import john_alpha
+
+        fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
+        report = fit.summary()
+        report.formula
+    """
+
     fixed_effects: pd.DataFrame
+    """``Coefficient``, ``Estimate``, standard error and ``t value`` for
+    each retained coefficient.
+
+    The standard-error column is named ``Std. Error``.
+
+    .. jupyter-execute::
+
+        report.fixed_effects
+    """
+
     random_effects: dict[str, pd.DataFrame]
+    """One table of predicted random effects per grouping expression, as
+    returned by :meth:`~torch_openreml.formula.lme4.FittedLmerModel.ranef`.
+    For example, ``report.random_effects["gen"]`` gives the individual
+    genotype predictions omitted from the printed summary.
+
+    .. jupyter-execute::
+
+        report.random_effects["gen"].head()
+    """
+
     variance_components: pd.DataFrame
+    """``Group``, ``Name``, ``Variance`` and standard deviation, including
+    the residual variance.
+
+    The standard-deviation column is named ``Std. Dev.``.
+
+    .. jupyter-execute::
+
+        report.variance_components
+    """
+
     correlations: pd.DataFrame
+    """``Group``, ``var1``, ``var2`` and ``Correlation`` for pairs of
+    coefficients in the same block.
+
+    .. jupyter-execute::
+
+        report.correlations
+    """
+
     scaled_residuals: pd.DataFrame
+    """Minimum, quartiles and maximum of conditional residuals divided by
+    the residual standard deviation.
+
+    .. jupyter-execute::
+
+        report.scaled_residuals
+    """
+
     groups: dict
+    """Number of distinct groups in the retained training rows for each
+    grouping expression.
+
+    .. jupyter-execute::
+
+        report.groups
+    """
+
     fit_statistics: dict
+    """``observations`` counts retained rows and ``omitted`` counts excluded
+    rows. The other keys are ``fixed_coefficients``,
+    ``random_coefficients``, ``variance_parameters`` and
+    ``restricted_log_likelihood``.
+
+    .. jupyter-execute::
+
+        report.fit_statistics
+    """
+
     convergence: dict
+    """Last numerical ``method``, ``converged`` flag and number of
+    ``iterations``.
+
+    .. jupyter-execute::
+
+        report.convergence
+    """
 
     def __str__(self):
         lines = ["Linear mixed model fitted by AI-REML", self.formula, ""]

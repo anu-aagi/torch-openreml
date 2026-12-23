@@ -92,23 +92,10 @@ class DesignInfo:
     Without an intercept the first factor uses all its indicators.
     Interaction columns multiply the corresponding values or indicators.
 
-    Attributes:
-        effects (Effects): Parsed intercept flag and terms.
-        levels (dict): Predictor names mapped to the category sequences
-            used for fitting. Unused categories are excluded.
-        column_names (tuple): Coefficient names in the same order as the
-            columns of the design matrix.
-        term_slices (dict): Each formula term maps to a slice of
-            ``column_names``. The slice is empty if rank reduction
-            removed every coefficient for the term.
-        columns (tuple): One tuple of ``(variable, level)`` pairs per
-            design column. Multiply the indicated values to form the
-            column. A level of ``None`` uses the numeric value directly.
-            An empty tuple represents the intercept.
-        dropped_columns (tuple): Names removed during fixed-effect rank
-            reduction. Initially empty.
+    """
 
-    Example:
+    effects: Effects
+    """Parsed intercept flag and terms.
 
     .. jupyter-execute::
 
@@ -117,20 +104,59 @@ class DesignInfo:
 
         design = LmerModel("yield ~ rep + (1 | gen)").build(john_alpha)
         info = design.fixed_info
-        print(info.levels["rep"])
+        info.effects
+    """
+
+    levels: dict
+    """Predictor names mapped to the category sequences used for fitting.
+
+    Unused categories are excluded.
 
     .. jupyter-execute::
 
-        print(info.column_names[info.term_slices["rep"]])
+        info.levels
     """
 
-    effects: Effects
-    levels: dict
     column_names: tuple[str, ...]
+    """Coefficient names in the same order as the columns of the design matrix.
+
+    .. jupyter-execute::
+
+        info.column_names
+    """
+
     term_slices: dict[str, slice]
+    """Each formula term maps to a slice of ``column_names``.
+
+    The slice is empty if rank reduction removed every coefficient for the
+    term.
+
+    .. jupyter-execute::
+
+        info.term_slices
+    """
+
     # Each column is a product of (variable, optional indicator level) pairs.
     columns: tuple
+    """One tuple of ``(variable, level)`` pairs per design column.
+
+    Multiply the indicated values to form the column. A level of ``None``
+    uses the numeric value directly. An empty tuple represents the intercept.
+
+    .. jupyter-execute::
+
+        info.columns
+    """
+
     dropped_columns: tuple[str, ...] = ()
+    """Names removed during fixed-effect rank reduction.
+
+    Initially empty.
+
+    .. jupyter-execute::
+
+        info.dropped_columns
+    """
 
     @classmethod
     def learn(cls, effects, data):
@@ -322,21 +348,49 @@ class RandomDesignInfo:
     next two represent the slopes for A and B, in that order.
     Each coefficient uses the group order in ``group_levels``.
 
-    Attributes:
-        term_id (str): Block key such as ``"re_0"`` in ``Z_terms`` and
-            ``G_terms``. Several blocks may share one grouping factor.
-        term (RandomTerm): Parsed coefficients and grouping columns.
-        coefficients (DesignInfo): Encoding of the predictors to the left
-            of the bar, including any random intercept.
-        group_levels (pandas.DataFrame): One row per observed group
-            combination in factor order. Identifiers occupy separate
-            columns. The pandas index is ignored.
     """
 
     term_id: str
+    """Block key such as ``"re_0"`` in ``Z_terms`` and ``G_terms``.
+
+    Several blocks may share one grouping factor.
+
+    .. jupyter-execute::
+
+        from torch_openreml import LmerModel
+        from torch_openreml.example_data import john_alpha
+
+        design = LmerModel("yield ~ rep + (1 | gen) + (1 | rep:block)").build(john_alpha)
+        info = design.random_info[0]
+        info.term_id
+    """
+
     term: RandomTerm
+    """Parsed coefficients and grouping columns.
+
+    .. jupyter-execute::
+
+        info.term
+    """
+
     coefficients: DesignInfo
+    """Encoding of the predictors to the left of the bar, including any
+    random intercept.
+
+    .. jupyter-execute::
+
+        info.coefficients
+    """
+
     group_levels: pd.DataFrame
+    """One row per observed group combination in factor order.
+
+    Identifiers occupy separate columns. The pandas index is ignored.
+
+    .. jupyter-execute::
+
+        info.group_levels
+    """
 
     @property
     def group(self):
@@ -413,37 +467,104 @@ class ModelDesign:
     variance. With ``(x || g)`` the intercept and slope occupy independent
     blocks, each with its own variance.
 
-    Attributes:
-        spec (FormulaSpec): Parsed two-sided model formula.
-        row_positions (tuple): Row numbers used for fitting, starting at
-            zero. Use ``data.iloc[list(design.row_positions)]`` to retrieve
-            these observations from the original DataFrame.
-        dropped_positions (tuple): Row numbers skipped because of missing
-            values. Both sets of row numbers ignore the pandas index.
-        y (torch.Tensor): Response vector of shape ``(n,)`` after omissions.
-        X (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
-        fixed_info (DesignInfo): Encoding of the retained fixed columns.
-        random_info (tuple): One :class:`~torch_openreml.formula.lme4.RandomDesignInfo`
-            per independent random block, in formula expansion order.
-        Z_terms (dict): One design matrix per random term, keyed by block
-            ID. Each matrix has ``n`` rows and ``q * m`` columns, one for
-            each combination of coefficient and group.
-        G_terms (dict): Covariance of the random coefficients for each
-            block ID. Its rows and columns follow the column order of the
-            corresponding design matrix. Each block has its own ``q`` and ``m``.
-        R (ScalarMatrix): Residual covariance :math:`\sigma_e^2\symbf{I}_n`.
     """
 
     spec: FormulaSpec
+    """Parsed two-sided model formula.
+
+    .. jupyter-execute::
+
+        from torch_openreml import LmerModel
+        from torch_openreml.example_data import john_alpha
+
+        model = LmerModel("yield ~ rep + (1 | gen) + (1 | rep:block)")
+        design = model.build(john_alpha)
+        design.spec
+    """
+
     row_positions: tuple[int, ...]
+    """Row numbers used for fitting, starting at zero.
+
+    Use ``data.iloc[list(design.row_positions)]`` to retrieve these
+    observations from the original DataFrame.
+
+    .. jupyter-execute::
+
+        design.row_positions[:5]
+    """
+
     dropped_positions: tuple[int, ...]
+    """Row numbers skipped because of missing values.
+
+    Both sets of row numbers ignore the pandas index.
+
+    .. jupyter-execute::
+
+        design.dropped_positions
+    """
+
     y: torch.Tensor
+    """Response vector of shape ``(n,)`` after omissions.
+
+    .. jupyter-execute::
+
+        design.y[:5]
+    """
+
     X: torch.Tensor
+    """Fixed-effect design matrix of shape ``(n, p)``.
+
+    .. jupyter-execute::
+
+        design.X[:3]
+    """
+
     fixed_info: DesignInfo
+    """Encoding of the retained fixed columns.
+
+    .. jupyter-execute::
+
+        design.fixed_info.column_names
+    """
+
     random_info: tuple[RandomDesignInfo, ...]
+    """One :class:`~torch_openreml.formula.lme4.RandomDesignInfo` per
+    independent random block, in formula expansion order.
+
+    .. jupyter-execute::
+
+        design.random_info[0]
+    """
+
     Z_terms: dict
+    """One design matrix per random term, keyed by block ID.
+
+    Each matrix has ``n`` rows and ``q * m`` columns, one for each
+    combination of coefficient and group.
+
+    .. jupyter-execute::
+
+        {key: z.shape for key, z in design.Z_terms.items()}
+    """
+
     G_terms: dict
+    """Covariance of the random coefficients for each block ID.
+
+    Its rows and columns follow the column order of the corresponding
+    design matrix. Each block has its own ``q`` and ``m``.
+
+    .. jupyter-execute::
+
+        {key: g.shape for key, g in design.G_terms.items()}
+    """
+
     R: ScalarMatrix
+    r"""Residual covariance :math:`\sigma_e^2\symbf{I}_n`.
+
+    .. jupyter-execute::
+
+        design.R.shape
+    """
 
     @classmethod
     def build(cls, spec, data, *, dtype, device, rank_deficient="drop"):

@@ -62,21 +62,46 @@ class RandomTerm:
 
 @dataclass(frozen=True)
 class FormulaSpec:
-    """Store a parsed formula before learning any factor levels.
-
-    Attributes:
-        formula (str): Original text, including any shorthand.
-        response (str or None): Response column, or ``None`` for a one-sided
-            prediction selection.
-        fixed (Effects): ``fixed.intercept`` indicates whether to include
-            an intercept. Each entry in ``fixed.terms`` is a tuple of
-            column names, e.g. ``("a", "b")`` for ``a:b``.
-        random (tuple): Independent random blocks in expansion order.
-            Each block has ``effects``, ``group`` and ``split`` attributes.
-            A fixed-only model has an empty tuple.
-    """
+    """Store a parsed formula before learning any factor levels."""
 
     formula: str
+    """Original model formula, including any shorthand.
+
+    .. jupyter-execute::
+
+        from torch_openreml.formula.lme4 import parse_formula
+
+        spec = parse_formula("y ~ a*b + (1 | g/h)")
+        spec.formula
+    """
+
     response: str | None
+    """Response column, or ``None`` for a one-sided prediction selection.
+
+    .. jupyter-execute::
+
+        spec.response
+    """
+
     fixed: Effects
+    """Intercept flag and fixed-effect terms.
+
+    ``fixed.intercept`` indicates whether to include an intercept. Each entry
+    in ``fixed.terms`` is a tuple of column names, e.g. ``("a", "b")`` for
+    ``a:b``.
+
+    .. jupyter-execute::
+
+        spec.fixed
+    """
+
     random: tuple[RandomTerm, ...]
+    """Independent random blocks in expansion order.
+
+    Each block has ``effects``, ``group`` and ``split`` attributes. A
+    fixed-only model has an empty tuple.
+
+    .. jupyter-execute::
+
+        spec.random
+    """

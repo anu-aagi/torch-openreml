@@ -54,16 +54,8 @@ class LmerModel:
 
             model = LmerModel("yield ~ rep + (1 | gen) + (1 | rep:block)")
             design = model.build(john_alpha)
-            print(design.fixed_info.column_names)
-
-        .. jupyter-execute::
-
-            print({k: z.shape for k, z in design.Z_terms.items()})
-
-        .. jupyter-execute::
-
             fit = model.fit(john_alpha)
-            print(fit.is_converged())
+            fit.summary()
         """
         self.spec = parse_formula(formula)
 
