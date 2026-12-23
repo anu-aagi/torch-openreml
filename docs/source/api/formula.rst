@@ -18,6 +18,11 @@ examples.
    torch_openreml.formula.lme4.LmerSummary
    torch_openreml.formula.lme4.parse_formula
    torch_openreml.formula.lme4.FormulaSpec
+   torch_openreml.formula.lme4.parser_types.Effects
+   torch_openreml.formula.lme4.parser_types.RandomTerm
+   torch_openreml.formula.lme4.parser_types.Term
+   torch_openreml.formula.lme4.prediction.predict_values
    torch_openreml.formula.lme4.ModelDesign
    torch_openreml.formula.lme4.DesignInfo
    torch_openreml.formula.lme4.RandomDesignInfo
+   torch_openreml.formula.lme4.design.check_data

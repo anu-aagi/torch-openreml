@@ -201,3 +201,49 @@ responses at the middle visit tend to have smaller slopes. The
 double-bar model fixes the covariance at zero, so its table has no
 covariance row.
 
+Structured random-effect covariance
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A tag around a single-bar term controls the covariance of the random
+coefficients within each group. For example, these two models give the
+same fitted values as the single-bar and double-bar models above.
+
+.. jupyter-execute::
+
+    full = lmer("response ~ time + us(time | subject)", visits)
+    diagonal = lmer("response ~ time + diag(time | subject)", visits)
+    print(diagonal.varcorr())
+
+The diagonal model keeps both coefficients in one block, so the table
+includes their zero covariance. It also accepts factor predictors.
+
+* ``us(x | g)`` estimates all variances and covariances.
+* ``diag(x | g)`` estimates separate variances with zero correlations.
+  Use ``diag(x | g, hom=TRUE)`` to share one variance.
+* ``cs(0 + visit | subject)`` estimates a separate variance for each
+  visit and a common correlation for every pair of visits.
+  Use ``cs(0 + visit | subject, hom=TRUE)`` to share one variance.
+* ``ar1(0 + visit | subject)`` estimates one variance and an adjacent
+  correlation. Visits two positions apart have correlation equal to
+  the square of the adjacent correlation.
+
+Both ``cs`` and ``ar1`` require at least two coefficient columns.
+Use ``ar1(0 + visit | subject, hom=FALSE)`` for separate visit variances.
+
+For repeated visits, specify the category sequence explicitly. The lag
+is the distance between coefficient columns, regardless of elapsed time.
+A numeric predictor alone gives a single slope. The following example
+assumes a DataFrame with replicate measurements at each visit.
+
+.. code-block:: python
+
+    data["visit"] = pd.Categorical(
+        data["visit"], categories=["baseline", "week2", "week4"], ordered=False
+    )
+    fit = lmer("response ~ visit + ar1(0 + visit | subject)", data)
+    print(fit.varcorr())
+
+Only observed categories enter the training design. Prediction reuses
+their fitted order. The tag applies to the random effects and leaves
+the residuals independent. The design builder requires more observations
+than random coefficients in each block.
