@@ -41,3 +41,13 @@ div.jupyter_container div.output.stream:not(:first-child) pre {
 div.jupyter_container div.output.stream:first-child pre {
   padding-bottom: 0;
 }
+
+/* jupyter-sphinx pulls each cell after another up by .5em
+   (`div.jupyter_container + div.jupyter_container { margin-top: -.5em }`).
+   When a docstring example is split into several jupyter-execute cells, the
+   next cell then sits on top of the last output line of the previous one and
+   clips its descenders (e.g. the `('(Intercept)', 'repR2', 'repR3')` line).
+   Keep a real gap between consecutive cells. */
+div.jupyter_container + div.jupyter_container {
+  margin-top: .8em;
+}

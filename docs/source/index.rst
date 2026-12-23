@@ -58,16 +58,18 @@
 Overview
 --------
 
-**torch-openreml** fits linear mixed models in PyTorch. It estimates variance
-components by restricted maximum likelihood (REML) using the average
-information algorithm (AI-REML).
+**torch-openreml** fits linear mixed-effects models using the Average Information REML
+(AI-REML) algorithm on a PyTorch backend. It supports flexible specification of covariance
+structures through a modular system of matrices and operators, along with automatic or manual
+gradients and optional parameter transformations for constrained estimation.
 
 Choose how to describe your model based on the data you have.
 
-* **Start with a DataFrame.** Use the :ref:`formula interface <vig_formula>`
-  to name the response, predictors and groups. For example,
-  ``yield ~ rep + (1 | gen)`` fits a fixed effect for replicate and a random
-  intercept for each genotype.
+* **Start with a formula (under active development).** Use the :ref:`formula interface <vig_formula>`
+  to specify the response, fixed effects, and random effects. The interface
+  currently supports only lme4-style formula syntax. For example,
+  ``yield ~ rep + (1 | gen)`` specifies a fixed effect for replicate and a
+  random intercept for genotype.
 * **Start with matrices.** Use :class:`~torch_openreml.MixedModelREML` to
   supply your own design matrices and specify how the random effects and
   residuals vary. The example below uses this approach.
@@ -75,15 +77,24 @@ Choose how to describe your model based on the data you have.
 Features
 --------
 
-* **Covariance structures.** Combine built-in matrices and operators, or
-  define a custom matrix with a Python function or a PyTorch module.
-* **Parameter constraints.** Apply transforms to keep variances positive
-  or correlations within a valid range.
-* **Derivatives.** Use PyTorch's automatic differentiation or supply
-  analytical derivatives for your matrices.
-* **Fitting.** The optimiser uses a line search to choose the step length
-  at each iteration. If the search fails, it takes a small gradient step.
-* **Hardware.** Run models on a CPU, GPU or another supported PyTorch device.
+- **Torch-based backend**:
+
+Built on PyTorch, supporting execution on CPU, GPU, and other available accelerators.
+
+- **AI-REML estimation engine**
+
+Variance component estimation using average information restricted maximum likelihood (AI-REML), with a Newton-type scoring method, Armijo backtracking, and a gradient fallback.
+
+- **Extensible covariance structure**
+
+Composable covariance structures and operators from built-in and user-defined components.
+
+- **Hybrid differentiation support**
+
+Support automatic differentiation and manually specified gradients.
+
+- **Composable parameter transformations**
+Configurable, chainable transformation pipelines for flexible parameterization.
 
 Installation
 ------------
