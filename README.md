@@ -101,7 +101,8 @@ new["estimate"] = conditional["predicted"].to_numpy()
 
 Fitting and prediction use column values in input order and ignore pandas row labels.
 Result tables keep coefficient names and group levels in ordinary columns.
-Predictions include a zero-based `row` position and a `predicted` column.
+Predictions, fitted values and residuals return a single value column, in the
+order of the retained rows (`fit.design.row_positions`).
 
 By default, `lmer()` drops redundant fixed-effect columns with a warning and
 records their names in `fit.fixed_info.dropped_columns`. Use
