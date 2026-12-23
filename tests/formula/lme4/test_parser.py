@@ -44,7 +44,7 @@ def test_quoted_columns_and_unicode():
         "(1|)",
         "(1|g",
         "(1||g + h)",
-        "diag(x|g)",
+        "diag(x||g)",
         "(0|g)",
         "I(x^2)",
         "log(x)",
