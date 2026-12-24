@@ -40,6 +40,9 @@ Functions:
     var_blup:
         Variances of the best linear unbiased predictor, the diagonal of
         :func:`cov_blup`.
+    c_inverse_blocks:
+        Blocks of the inverse mixed-model coefficient matrix, computed from
+        the marginal covariance.
     loglik:
         Restricted log-likelihood evaluated at given covariance parameters.
     marginal_predict:
@@ -346,6 +349,80 @@ def var_blup(x, z, g, v):
         torch.Tensor: BLUP variances of shape ``(q,)``.
     """
     return torch.diagonal(cov_blup(x, z, g, v))
+
+def c_inverse_blocks(x, z, g, v):
+    r"""
+    Compute the blocks of the inverse mixed-model coefficient matrix.
+
+    The blocks are
+
+    .. math::
+
+        \symbf{C}_{11} &= (\symbf{X}^\top \symbf{V}^{-1}\symbf{X})^{-1}, \\
+        \symbf{C}_{12} &= -\symbf{C}_{11}\symbf{X}^\top\symbf{V}^{-1}
+                          \symbf{Z}\symbf{G}, \\
+        \symbf{C}_{22} &= \symbf{G}
+                          - \symbf{G}\symbf{Z}^\top\symbf{P}\symbf{Z}\symbf{G},
+
+    where
+
+    .. math::
+
+        \symbf{P}
+        = \symbf{V}^{-1}
+          - \symbf{V}^{-1}\symbf{X}
+            (\symbf{X}^\top\symbf{V}^{-1}\symbf{X})^{-1}
+            \symbf{X}^\top\symbf{V}^{-1}.
+
+    These are the blocks returned by
+    :meth:`~torch_openreml.MixedModelREML.c_inverse_blocks`, but the
+    computation only needs the marginal covariance :math:`\symbf{V}`. It
+    never inverts :math:`\symbf{G}`, so the blocks remain defined when
+    :math:`\symbf{G}` is singular.
+
+    Args:
+        x (torch.Tensor): Fixed-effect design matrix of shape ``(n, p)``.
+        z (torch.Tensor): Random-effect design matrix of shape ``(n, q)``.
+        g (torch.Tensor): Random-effect covariance matrix of shape ``(q, q)``.
+        v (torch.Tensor): Marginal covariance matrix of shape ``(n, n)``.
+
+    Returns:
+        tuple: ``(c11, c12, c21, c22)``, the blocks of
+        :math:`\symbf{C}^{-1}`, with shapes ``(p, p)``, ``(p, q)``,
+        ``(q, p)`` and ``(q, q)``.
+    """
+    device = get_device(x, z, g, v)
+    dtype = get_dtype(x, z, g, v)
+
+    scalar = {}
+    matrix = {}
+
+    scalar["N"] = v.shape[0]
+    matrix["X"] = x.to(device=device, dtype=dtype)
+    matrix["Z"] = z.to(device=device, dtype=dtype)
+    matrix["G"] = g.to(device=device, dtype=dtype)
+
+    matrix["V"] = v + 1e-6 * torch.eye(scalar["N"], device=device, dtype=dtype)
+    matrix["L"] = torch.linalg.cholesky(matrix["V"])
+
+    matrix["V^{-1} X"] = torch.cholesky_solve(matrix["X"], matrix["L"])
+    matrix["X^T V^{-1} X"] = matrix["X"].T @ matrix["V^{-1} X"]
+    matrix["L_x"] = torch.linalg.cholesky(matrix["X^T V^{-1} X"])
+
+    matrix["C11"] = torch.cholesky_inverse(matrix["L_x"])
+    matrix["C11"] = 0.5 * (matrix["C11"] + matrix["C11"].T)
+
+    matrix["Z G"] = matrix["Z"] @ matrix["G"]
+    matrix["V^{-1} Z G"] = torch.cholesky_solve(matrix["Z G"], matrix["L"])
+    matrix["X^T V^{-1} Z G"] = matrix["X"].T @ matrix["V^{-1} Z G"]
+
+    matrix["C12"] = -matrix["C11"] @ matrix["X^T V^{-1} Z G"]
+    matrix["P Z G"] = matrix["V^{-1} Z G"] - matrix["V^{-1} X"] @ torch.cholesky_solve(matrix["X^T V^{-1} Z G"], matrix["L_x"])
+
+    matrix["C22"] = matrix["G"] - matrix["Z G"].T @ matrix["P Z G"]
+    matrix["C22"] = 0.5 * (matrix["C22"] + matrix["C22"].T)
+
+    return matrix["C11"], matrix["C12"], matrix["C12"].T, matrix["C22"]
 
 def predict(y, x, z, g, v):
     r"""
