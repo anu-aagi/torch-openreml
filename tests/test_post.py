@@ -31,6 +31,7 @@ import torch_openreml.post as post
 from torch_openreml.post import (
     blue,
     blup,
+    c_inverse_blocks,
     cov_blue,
     cov_blup,
     loglik,
@@ -56,6 +57,7 @@ ALL_FUNCS = (
     "blup",
     "cov_blup",
     "var_blup",
+    "c_inverse_blocks",
     "loglik",
     "marginal_predict",
     "marginal_residual",
@@ -77,6 +79,7 @@ ZG_FUNCS = (
     "blup",
     "cov_blup",
     "var_blup",
+    "c_inverse_blocks",
     "predict",
     "residual",
 )
@@ -180,6 +183,8 @@ def _call(name, y, x, z, g, v):
         return cov_blup(x, z, g, v)
     if name == "var_blup":
         return var_blup(x, z, g, v)
+    if name == "c_inverse_blocks":
+        return c_inverse_blocks(x, z, g, v)
     if name == "loglik":
         return loglik(y, x, v)
     if name == "marginal_predict":
@@ -191,6 +196,11 @@ def _call(name, y, x, z, g, v):
     if name == "residual":
         return residual(y, x, z, g, v)
     raise AssertionError(f"unknown post function: {name}")
+
+
+def _tensors(result):
+    """Represent a post function's output as a tuple of tensors."""
+    return result if isinstance(result, tuple) else (result,)
 
 
 def _accelerator():
@@ -241,6 +251,7 @@ class TestPublicSurface:
             ("blup", ["y", "x", "z", "g", "v"]),
             ("cov_blup", ["x", "z", "g", "v"]),
             ("var_blup", ["x", "z", "g", "v"]),
+            ("c_inverse_blocks", ["x", "z", "g", "v"]),
             ("loglik", ["y", "x", "v", "include_constant"]),
             ("marginal_predict", ["y", "x", "v"]),
             ("marginal_residual", ["y", "x", "v"]),
@@ -953,6 +964,80 @@ class TestCovBlupValues:
 
 
 # --------------------------------------------------------------------------- #
+# c_inverse_blocks
+# --------------------------------------------------------------------------- #
+
+
+class TestCInverseBlocksValues:
+    """Joint inverse blocks from the marginal covariance, without G^{-1}."""
+
+    @staticmethod
+    def _reference(x, z, g, v):
+        v_inv = torch.linalg.inv(_ridge(v))
+        x_v_inv_x = x.T @ v_inv @ x
+        c11 = torch.linalg.inv(x_v_inv_x)
+        zg = z @ g
+        c12 = -c11 @ x.T @ v_inv @ zg
+        p_matrix = v_inv - v_inv @ x @ c11 @ x.T @ v_inv
+        c22 = g - zg.T @ p_matrix @ zg
+        return c11, c12, c12.T, c22
+
+    def test_matches_explicit_marginal_formula(self):
+        # Arrange
+        _, x, z, g, _, v = _lmm_fixture()
+        expected = self._reference(x, z, g, v)
+
+        # Act
+        blocks = c_inverse_blocks(x, z, g, v)
+
+        # Assert
+        assert [block.shape for block in blocks] == [(2, 2), (2, 2), (2, 2), (2, 2)]
+        for actual, reference in zip(blocks, expected):
+            assert torch.allclose(actual, reference, **EXACT)
+
+    def test_singular_g_is_allowed(self):
+        # Arrange
+        _, x, z, _, r, _ = _lmm_fixture()
+        g = torch.ones(2, 2, dtype=torch.float64)  # rank one
+        v = z @ g @ z.T + r
+        expected = self._reference(x, z, g, v)
+
+        # Act
+        blocks = c_inverse_blocks(x, z, g, v)
+
+        # Assert
+        for actual, reference in zip(blocks, expected):
+            assert torch.isfinite(actual).all()
+            assert torch.allclose(actual, reference, **EXACT)
+
+    def test_matches_blue_and_blup_covariances(self):
+        # Arrange
+        _, x, z, g, _, v = _lmm_fixture()
+
+        # Act
+        c11, _, _, c22 = c_inverse_blocks(x, z, g, v)
+
+        # Assert
+        assert torch.allclose(c11, cov_blue(x, v), **EXACT)
+        assert torch.allclose(c22, g - cov_blup(x, z, g, v), **EXACT)
+
+    def test_zero_random_effects(self):
+        # Arrange
+        _, x, _, _, r, _ = _lmm_fixture()
+        z = torch.zeros(6, 0, dtype=torch.float64)
+        g = torch.zeros(0, 0, dtype=torch.float64)
+
+        # Act
+        c11, c12, c21, c22 = c_inverse_blocks(x, z, g, r)
+
+        # Assert
+        assert c11.shape == (2, 2)
+        assert c12.shape == (2, 0)
+        assert c21.shape == (0, 2)
+        assert c22.shape == (0, 0)
+
+
+# --------------------------------------------------------------------------- #
 # predict / residual
 # --------------------------------------------------------------------------- #
 
@@ -1177,27 +1262,30 @@ class TestDtypeDevice:
         y, x, z, g, _, v = _lmm_fixture(torch.float32)
 
         # Act
-        result = _call(func_name, y, x, z, g, v)
+        result = _tensors(_call(func_name, y, x, z, g, v))
 
         # Assert
-        assert result.dtype == torch.float32
-        assert torch.isfinite(result).all()
+        assert all(tensor.dtype == torch.float32 for tensor in result)
+        assert all(torch.isfinite(tensor).all() for tensor in result)
 
     @pytest.mark.parametrize("func_name", ALL_FUNCS)
     def test_runs_on_accelerator(self, func_name):
         # Arrange
         accelerator = _accelerator()
         y, x, z, g, _, v = _lmm_fixture(torch.float32)
-        expected = _call(func_name, y, x, z, g, v)
+        expected = _tensors(_call(func_name, y, x, z, g, v))
         device_args = [t.to(accelerator) for t in (y, x, z, g, v)]
 
         # Act
-        result = _call(func_name, *device_args)
+        result = _tensors(_call(func_name, *device_args))
 
         # Assert
-        assert result.device.type == accelerator.type
-        assert result.dtype == torch.float32
-        assert torch.allclose(result.cpu(), expected, **ACCEL)
+        assert all(tensor.device.type == accelerator.type for tensor in result)
+        assert all(tensor.dtype == torch.float32 for tensor in result)
+        assert all(
+            torch.allclose(actual.cpu(), reference, **ACCEL)
+            for actual, reference in zip(result, expected)
+        )
 
     @pytest.mark.parametrize("func_name", ALL_FUNCS)
     def test_device_mismatch_raises(self, func_name):
@@ -1223,3 +1311,16 @@ class TestDtypeDevice:
         # Assert
         for original, current in zip(before, inputs):
             assert torch.equal(original, current)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_sed_from_covariance(dtype):
+    cov = torch.tensor([[4, 1, 4], [1, 7, 1], [4, 1, 4]], dtype=dtype)
+    expected = cov.new_tensor([[0, 3, 0], [3, 0, 3], [0, 3, 0]])
+    torch.testing.assert_close(post.sed(cov), expected)
+
+
+@pytest.mark.parametrize("shape", [(2,), (2, 3), (1, 2, 2)])
+def test_sed_requires_square_matrix(shape):
+    with pytest.raises(ValueError, match="square"):
+        post.sed(torch.zeros(shape))

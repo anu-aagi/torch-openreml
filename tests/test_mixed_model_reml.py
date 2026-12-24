@@ -14,6 +14,7 @@ from torch_openreml.covariance import (
 )
 from torch_openreml.example_data.read_example_data import john_alpha
 from torch_openreml.methods import CForm, Marginal
+from torch_openreml.post import c_inverse_blocks as post_c_inverse_blocks
 
 N = 40
 GROUPS = 5
@@ -531,6 +532,26 @@ class TestPostFitShapes:
         assert torch.allclose(c12, c21.T)
         assert torch.allclose(c11, model.cov_blue(), atol=1e-4)
         assert torch.allclose(c22, c22.T)
+
+    def test_marginal_fallback_matches_post_blocks(self, monkeypatch):
+        model, _, x = _fit_toy()
+
+        def unavailable(self, model, x, free_params):
+            raise torch.linalg.LinAlgError("singular G")
+
+        monkeypatch.setattr(CForm, "c_inverse_blocks", unavailable)
+        _, free_params = model.get_free_params()
+        expected = post_c_inverse_blocks(
+            x,
+            model.Z(free_params[:model.Z.num_free_params]),
+            model.G(free_params[:model.G.num_free_params]),
+            model.V(free_params),
+        )
+
+        blocks = model.c_inverse_blocks()
+
+        for actual, reference in zip(blocks, expected):
+            torch.testing.assert_close(actual, reference)
 
     def test_predict_and_residual_decompose(self):
         model, y, x = _fit_toy()

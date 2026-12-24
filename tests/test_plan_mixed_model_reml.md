@@ -90,6 +90,7 @@ Pin the public surface and constructor validation, the design/covariance assembl
 - Shapes: `blue (p,)`, `blup (q,)`, `predict (n,)`, `residual (n,)`, scalar `loglik`
 - Covariance shapes: `cov_blue (p, p)`, `var_blue (p,)`, `cov_blup (q, q)`, `var_blup (q,)`; covariances symmetric
 - `c_inverse_blocks` returns `(c11 (p, p), c12 (p, q), c21 (q, p), c22 (q, q))` with `c12 == c21.T` and `c11 == cov_blue`
+- When `CForm.c_inverse_blocks` raises `torch.linalg.LinAlgError`, `c_inverse_blocks` falls back to `post.c_inverse_blocks` using the marginal covariance and returns the same four blocks
 - `predict == X @ blue + Z @ blup`; `residual == y - predict`
 - `marginal_predict == X @ blue`; `marginal_residual == y - marginal_predict`
 - Per-term accessors are dicts keyed by term name; the single-term values equal the joint quantities
@@ -121,6 +122,7 @@ Pin the public surface and constructor validation, the design/covariance assembl
 - `blue` matches the GLS solution `(X'V⁻¹X)⁻¹X'V⁻¹y`
 - `blup` matches `G Z' V⁻¹ (y - Xβ̂)`
 - Both use `V(fitted_params) + 1e-6·I`, matching the ridge that `post.py` adds
+- The `c_inverse_blocks` fallback matches `post.c_inverse_blocks` exactly, including the marginal-covariance ridge
 
 #### K. Fixed/Random-Effect Recovery
 
@@ -207,14 +209,14 @@ The shared helpers (`_toy_data`, `_toy_model`, `_fit_toy`, `_multi_term_model`, 
 conda run -n torch-openreml python -m pytest tests/test_mixed_model_reml.py -q
 ```
 
-Result on 2026-11-15 (torch 2.14.0, Python 3.12.12, CPU + MPS):
+Result on 2026-12-24 (torch 2.14.0, Python 3.12.12, CPU + MPS):
 
 ```text
-108 tests collected
-108 passed in 3.32s
+110 tests collected
+110 passed in 3.14s
 ```
 
-All 108 tests pass; the former squeeze and pre-fit failures are covered as regressions.
+All 110 tests pass; the former squeeze and pre-fit failures are covered as regressions.
 
 ---
 
@@ -226,6 +228,7 @@ All 108 tests pass; the former squeeze and pre-fit failures are covered as regre
 - **`get_free_params()` before a fit also raises `TypeError`** for the same reason. This is an API gap rather than a documented contract; it is recorded here but not pinned with a test.
 - **`ai_step` validates parameter length per term, not globally.** A length-3 vector for a two-parameter model raises `"Parameters must have length 1, got 2!"` (from the `G` build) rather than a model-level message. The test therefore matches the stable prefix `"Parameters must have length"`. `optimize` does raise the global `"Parameters must have length 2, got 3!"`, which is pinned.
 - **C-form fallback during optimisation.** `CForm` can fail its Cholesky factorisation at an intermediate iterate and fall back to `Marginal`, emitting `RuntimeWarning: CForm failed (...); falling back to Marginal.` This is expected behaviour (the estimator is designed to fall back), but it makes the reported backend per-iteration rather than constant. The tests assert `"cform"` only on converged fits where the fallback did not occur; a future test of an ill-conditioned fit should not assume a single backend.
+- **Marginal error-block fallback.** `c_inverse_blocks` catches `torch.linalg.LinAlgError` from `CForm` and evaluates the blocks through `post.c_inverse_blocks`, which uses `V = ZGZ' + R` and its ridge without inverting `G`. Other exceptions from `CForm` propagate. The test forces this branch by monkeypatching `CForm.c_inverse_blocks` and compares against the post helper on the same fitted parameters.
 - **`john_alpha` block variance collapses to ~7e-13.** The block effect is effectively zero for this data, so the test asserts `0 <= block < 1` rather than a positive lower bound. The `rep` and `gen` components are stable and positive.
 - **`john_alpha` intercept-only fit works** and is the canonical example configuration; it converges and reports `"cform"`, and its BLUE/BLUP now have the documented shapes.
 - **`V(int64 params)` raises `RuntimeError: expected m1 and m2 to have the same dtype...`** rather than promoting. The dtype tests cover `float32`/`float64` only; the integer case is an undocumented gap.
@@ -240,10 +243,10 @@ All 108 tests pass; the former squeeze and pre-fit failures are covered as regre
 |---|---|
 | Construction and assembly | 8 |
 | Constructor validation | 12 |
-| Backend selection (`method=`) | 8 |
+| Backend selection (`method=`) | 9 |
 | `ai_step` | 6 |
 | `optimize` | 8 |
-| Post-fit shapes and accessors | 10 |
+| Post-fit shapes and accessors | 11 |
 | Multi-term models | 4 |
 | Fixed-only models | 14 |
 | Accessor validation | 16 |
@@ -251,9 +254,10 @@ All 108 tests pass; the former squeeze and pre-fit failures are covered as regre
 | Fixed/random-effect recovery | 4 |
 | dtype and device | 4 |
 | `john_alpha` example data | 7 |
-| **Total** | **108** |
+| Edge-contract regressions | 5 |
+| **Total** | **110** |
 
-All **108 collected tests pass**; there are no xfails.
+All **110 collected tests pass**; there are no xfails.
 
 Breakdown of the parametrised categories:
 
