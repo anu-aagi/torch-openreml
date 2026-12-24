@@ -11,12 +11,14 @@ Classes:
 
 from functools import cached_property
 from math import log, pi
+from statistics import NormalDist
 
 import pandas as pd
 import torch
 
 from torch_openreml.formula.lme4.model_types import LmerSummary
 from torch_openreml.formula.lme4.prediction import predict_values
+from torch_openreml.post import sed
 
 
 class FittedLmerModel:
@@ -27,7 +29,7 @@ class FittedLmerModel:
     when changing training data or covariance parameters.
 
     Result tables store identifiers in columns and ignore the pandas index.
-    Fitted values, residuals and predictions return one value column.
+    By default, fitted values, residuals and predictions return one value column.
     Training results follow ``design.row_positions``: if fitting skips the
     second of three rows, there are two values, for positions ``0`` and
     ``2``.
@@ -65,7 +67,7 @@ class FittedLmerModel:
         blups = self.reml.blup_per_term()
         return {i.term_id: blups[i.term_id].reshape(-1, len(i.group_levels)).T for i in self.random_info}
 
-    def fixef(self):
+    def fixef(self, *, se=False):
         r"""Return the best linear unbiased estimates (BLUEs) of the fixed effects.
 
         For example, in ``y ~ x + (1 | site)`` with numeric ``x``, the
@@ -82,11 +84,15 @@ class FittedLmerModel:
             (\symbf{X}^{\top}\widehat{\symbf{V}}^{-1}\symbf{X})^{-1}
             \symbf{X}^{\top}\widehat{\symbf{V}}^{-1}\symbf{y}.
 
+        Args:
+            se (bool): Include the standard error of each estimate in
+                ``Std. Error``, treating fitted covariance parameters as known.
+
         Returns:
             pandas.DataFrame: One row per estimated coefficient. The
             ``Coefficient`` column gives its name and ``Estimate`` gives its
             value. Rows follow ``fixed_info.column_names``. See :meth:`summary`
-            for standard errors.
+            for t statistics.
 
         Example:
 
@@ -98,7 +104,10 @@ class FittedLmerModel:
             fit = lmer("yield ~ rep + (1 | gen) + (1 | rep:block)", john_alpha)
             fit.fixef()
         """
-        return pd.DataFrame({"Coefficient": self.fixed_info.column_names, "Estimate": self._beta.cpu().numpy().copy()})
+        fixed = pd.DataFrame({"Coefficient": self.fixed_info.column_names, "Estimate": self._beta.cpu().numpy().copy()})
+        if se:
+            fixed["Std. Error"] = self.reml.var_blue().sqrt().cpu().numpy()
+        return fixed
 
     def vcov(self):
         r"""Return the covariance matrix of the fitted fixed-effect coefficients.
@@ -138,7 +147,12 @@ class FittedLmerModel:
         table.insert(0, label, names)
         return table
 
-    def ranef(self):
+    @cached_property
+    def _c_inverse_blocks(self):
+        """Joint estimation errors, including at a singular random-effect fit."""
+        return self.reml.c_inverse_blocks()
+
+    def ranef(self, *, se=False):
         r"""Return the best linear unbiased predictors (BLUPs) of the random effects.
 
         For ``y ~ x + (1 | site)``, ``fit.ranef()["site"]`` gives one
@@ -153,6 +167,11 @@ class FittedLmerModel:
             \widehat{\symbf{u}}_i = \widehat{\symbf{G}}_i
             \symbf{Z}_i^{\top}\widehat{\symbf{V}}^{-1}
             (\symbf{y} - \symbf{X}\widehat{\boldsymbol{\beta}}).
+
+        Args:
+            se (bool): Append a ``<coefficient>_se`` column for each BLUP.
+                These are prediction-error standard deviations, treating
+                the estimated covariance parameters as known.
 
         Returns:
             dict: Each grouping expression maps to a pandas DataFrame with
@@ -178,21 +197,30 @@ class FittedLmerModel:
             fit.ranef()["rep:block"].head()
         """
         groups = {}
+        offset = 0
         for info in self.random_info:
             if info.group not in groups:
                 groups[info.group] = info.group_levels.copy()
             frame = groups[info.group]
             values = self._blocks[info.term_id].cpu().numpy()
+            if se:
+                stop = offset + values.size
+                errors = self._c_inverse_blocks[3].diagonal()[offset:stop].clamp_min(0).sqrt()
+                errors = errors.reshape(values.shape[1], values.shape[0]).T.cpu().numpy()
+                offset = stop
             for j, name in enumerate(info.coefficients.column_names):
-                while name in frame:
+                while name in frame or (se and f"{name}_se" in frame):
                     name = f"{info.term_id}.{name}"
                 frame[name] = values[:, j]
+                if se:
+                    frame[f"{name}_se"] = errors[:, j]
         return groups
 
-    def _variance_rows(self):
-        """Build model-scale components once for either public table layout."""
+    @cached_property
+    def _random_effect_covariances(self):
+        """Fitted covariance within one group, in coefficient order."""
         _, params = self.reml.get_free_params()
-        rows = []
+        blocks = {}
         for info in self.random_info:
             covariance = self.design.G_terms[info.term_id]
             n = covariance.num_free_params
@@ -202,13 +230,26 @@ class FittedLmerModel:
                 sigma = covariance.build_params(theta).reshape(1, 1)
             else:
                 sigma = covariance.operands["covariance"](theta)
+            blocks[info.term_id] = sigma
+        return blocks
+
+    @cached_property
+    def _residual_variance(self):
+        _, params = self.reml.get_free_params()
+        return self.design.R.build_params(params[-self.design.R.num_free_params:]).squeeze()
+
+    def _variance_rows(self):
+        rows = []
+        for info in self.random_info:
+            names = info.coefficients.column_names
+            sigma = self._random_effect_covariances[info.term_id]
             sd = sigma.diag().sqrt()
             for j, name in enumerate(names):
                 rows.append((info.term_id, info.group, name, None, sigma[j, j].item(), sd[j].item()))
                 for k in range(j):
                     corr = sigma[j, k] / (sd[j] * sd[k])
                     rows.append((info.term_id, info.group, names[k], name, sigma[j, k].item(), corr.item()))
-        residual = self.design.R.build_params(params).item()
+        residual = self._residual_variance.item()
         rows.append((None, "Residual", None, None, residual, residual**0.5))
         return rows
 
@@ -298,10 +339,8 @@ class FittedLmerModel:
 
             report.fixed_effects
         """
-        fixed = self.fixef()
-        se = self.reml.var_blue().sqrt().cpu().numpy()
-        fixed["Std. Error"] = se
-        fixed["t value"] = fixed["Estimate"].to_numpy() / se
+        fixed = self.fixef(se=True)
+        fixed["t value"] = fixed["Estimate"] / fixed["Std. Error"]
         components = self._variance_rows()
         variances = pd.DataFrame([(g, a, v, sd) for _, g, a, b, v, sd in components if b is None], columns=["Group", "Name", "Variance", "Std. Dev."])
         correlations = pd.DataFrame([(g, a, b, corr) for _, g, a, b, _, corr in components if b is not None], columns=["Group", "var1", "var2", "Correlation"])
@@ -391,7 +430,7 @@ class FittedLmerModel:
         """
         return pd.DataFrame({"residual": self._residuals().cpu().numpy()})
 
-    def predict(self, newdata=None, *, re_form=None, allow_new_levels=False, return_type="dataframe"):
+    def predict(self, newdata=None, *, re_form=None, allow_new_levels=False, return_type="dataframe", se_fit=False, return_cov=False, interval=None, level=0.95):
         r"""Predict responses for the training data or for new observations.
 
         Call ``fit.predict()`` to include all random effects or
@@ -431,9 +470,22 @@ class FittedLmerModel:
                 in that block. Known groups in other blocks still contribute.
                 Unseen predictor categories always raise an error.
             return_type (str, optional): ``"dataframe"`` (default) or ``"tensor"``.
+            se_fit (bool): Include ``std_error`` for the selected mean.
+            return_cov (bool): Return ``(output, covariance)``. ``covariance``
+                is the full ``n × n`` prediction-error covariance for the
+                selected mean, in the same row order. Residual variance is
+                not included, it enters only the ``interval="prediction"``
+                calculation.
+            interval (str, optional): ``"confidence"`` gives pointwise normal
+                limits for the selected mean. ``"prediction"`` adds independent
+                residual variance for future observations and requires all
+                random effects. Standard errors and covariance always refer
+                to the selected mean. Covariance parameters are treated as
+                known. New groups contribute their prior variance.
+            level (float): Coverage probability between zero and one.
 
         Returns:
-            pandas.DataFrame or torch.Tensor: The default table gives
+            pandas.DataFrame or torch.Tensor or tuple: The default table gives
             the predicted response in ``predicted``, one row per predicted
             observation. Training predictions skip any rows excluded from
             the fit and follow the order of :attr:`design.row_positions`.
@@ -441,6 +493,10 @@ class FittedLmerModel:
             With ``return_type="tensor"``, the result is a vector of
             shape ``(n,)`` on the fitted device, with one value per
             predicted observation in the same order as the table.
+            With extra columns the tensor is two-dimensional, in order
+            ``predicted``, optional ``std_error``, then ``lower`` and ``upper``
+            for intervals. The optional covariance is an n by n DataFrame
+            or tensor, matching the return type.
 
         Raises:
             TypeError: If the input frame, a numeric predictor or the selection
@@ -472,7 +528,73 @@ class FittedLmerModel:
         """
         if return_type not in ("dataframe", "tensor"):
             raise ValueError("return_type must be 'dataframe' or 'tensor'")
-        result = predict_values(self, newdata, re_form, allow_new_levels)
+        if interval not in (None, "confidence", "prediction"):
+            raise ValueError("interval must be None, 'confidence' or 'prediction'")
+        if interval is not None and not 0 < level < 1:
+            raise ValueError("level must be between 0 and 1")
+        if interval == "prediction" and re_form is not None and self.random_info:
+            raise ValueError("Prediction intervals require all random effects. Use re_form=None.")
+        result, error = predict_values(self, newdata, re_form, allow_new_levels, uncertainty=se_fit or return_cov or interval is not None, full=return_cov)
+        columns = {"predicted": result}
+        if se_fit or interval is not None:
+            variance = (error.diagonal() if return_cov else error).clamp_min(0)
+            if se_fit:
+                columns["std_error"] = variance.sqrt()
+            if interval is not None:
+                if interval == "prediction":
+                    variance = variance + self._residual_variance
+                half = -NormalDist().inv_cdf((1 - level) / 2) * variance.sqrt()
+                columns.update(lower=result - half, upper=result + half)
         if return_type == "tensor":
-            return result
-        return pd.DataFrame({"predicted": result.cpu().numpy()})
+            output = result if len(columns) == 1 else torch.stack(list(columns.values()), dim=1)
+        else:
+            output = pd.DataFrame({name: v.cpu().numpy() for name, v in columns.items()})
+            if return_cov:
+                error = pd.DataFrame(error.cpu().numpy())
+        return (output, error) if return_cov else output
+
+    def predict_sed(self, newdata=None, *, re_form=None, allow_new_levels=False, return_type="dataframe"):
+        r"""Pairwise standard errors of differences between predicted means.
+
+        For predictions with prediction-error covariance matrix
+        :math:`C`, entry :math:`(i, j)` is
+
+        .. math::
+
+            \sqrt{C_{ii} + C_{jj} - 2 C_{ij}}.
+
+        The diagonal is zero. Rows and columns follow the prediction order,
+        including retained training rows when ``newdata=None``.
+
+        Args:
+            newdata (pandas.DataFrame, optional): Predictors for new rows, with
+                the same requirements as :meth:`predict`. Defaults to ``None``,
+                which uses the training design.
+            re_form (str, optional): Random-effect selection formula, as in
+                :meth:`predict`. ``None`` includes all random effects and
+                ``"~0"`` uses fixed effects only.
+            allow_new_levels (bool, optional): If ``True``, unseen groups
+                contribute zero and their prior variance. Unseen groups raise
+                an error by default.
+            return_type (str, optional): ``"dataframe"`` (default) or
+                ``"tensor"``.
+
+        Returns:
+            pandas.DataFrame or torch.Tensor: An ``n × n`` matrix of standard
+            errors of pairwise differences. The diagonal is zero.
+
+        Raises:
+            ValueError: If ``return_type`` is invalid, or if argument validation
+                in :meth:`predict` fails.
+            TypeError: If the new data or selection formula has the wrong type.
+
+        Note:
+            Results describe the selected mean and treat covariance parameters
+            as known. Residual variance is not included, matching
+            ``predict(..., return_cov=True)``.
+        """
+        if return_type not in ("dataframe", "tensor"):
+            raise ValueError("return_type must be 'dataframe' or 'tensor'")
+        _, cov = self.predict(newdata, re_form=re_form, allow_new_levels=allow_new_levels, return_cov=True, return_type="tensor")
+        result = sed(cov)
+        return result if return_type == "tensor" else pd.DataFrame(result.cpu().numpy())
