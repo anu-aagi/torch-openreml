@@ -430,7 +430,7 @@ class FittedLmerModel:
         """
         return pd.DataFrame({"residual": self._residuals().cpu().numpy()})
 
-    def predict(self, newdata=None, *, re_form=None, allow_new_levels=False, return_type="dataframe", se_fit=False, return_cov=False, interval=None, level=0.95):
+    def predict(self, newdata=None, *, re_form=None, allow_new_levels=False, return_type="dataframe", se_fit=False, return_cov=False, return_sed=False, interval=None, level=0.95):
         r"""Predict responses for the training data or for new observations.
 
         Call ``fit.predict()`` to include all random effects or
@@ -476,6 +476,12 @@ class FittedLmerModel:
                 selected mean, in the same row order. Residual variance is
                 not included, it enters only the ``interval="prediction"``
                 calculation.
+            return_sed (bool): Return ``(output, sed)``. ``sed`` is the
+                ``n × n`` matrix of standard errors of pairwise differences
+                between the selected means, in prediction order. Its diagonal
+                is zero. Residual variance is not included. When both
+                ``return_cov`` and ``return_sed`` are true, return
+                ``(output, covariance, sed)``.
             interval (str, optional): ``"confidence"`` gives pointwise normal
                 limits for the selected mean. ``"prediction"`` adds independent
                 residual variance for future observations and requires all
@@ -495,15 +501,17 @@ class FittedLmerModel:
             predicted observation in the same order as the table.
             With extra columns the tensor is two-dimensional, in order
             ``predicted``, optional ``std_error``, then ``lower`` and ``upper``
-            for intervals. The optional covariance is an n by n DataFrame
-            or tensor, matching the return type.
+            for intervals. Each requested covariance or SED matrix is an n by n
+            DataFrame or tensor, matching the return type. With both
+            ``return_cov`` and ``return_sed`` the return is
+            ``(output, covariance, sed)``.
 
         Raises:
             TypeError: If the input frame, a numeric predictor or the selection
                 formula has the wrong type.
             ValueError: If the selection or return type is invalid, a required
-                column is absent, a predictor is missing or has a new level,
-                or a new group occurs with ``allow_new_levels=False``.
+                column is absent, a predictor is missing or has a new level, or
+                a new group occurs with ``allow_new_levels=False``.
 
         Note:
             To add predictions to ``newdata``, use
@@ -534,10 +542,10 @@ class FittedLmerModel:
             raise ValueError("level must be between 0 and 1")
         if interval == "prediction" and re_form is not None and self.random_info:
             raise ValueError("Prediction intervals require all random effects. Use re_form=None.")
-        result, error = predict_values(self, newdata, re_form, allow_new_levels, uncertainty=se_fit or return_cov or interval is not None, full=return_cov)
+        result, error = predict_values(self, newdata, re_form, allow_new_levels, uncertainty=se_fit or return_cov or return_sed or interval is not None, full=return_cov or return_sed)
         columns = {"predicted": result}
         if se_fit or interval is not None:
-            variance = (error.diagonal() if return_cov else error).clamp_min(0)
+            variance = (error.diagonal() if return_cov or return_sed else error).clamp_min(0)
             if se_fit:
                 columns["std_error"] = variance.sqrt()
             if interval is not None:
@@ -547,54 +555,17 @@ class FittedLmerModel:
                 columns.update(lower=result - half, upper=result + half)
         if return_type == "tensor":
             output = result if len(columns) == 1 else torch.stack(list(columns.values()), dim=1)
+            pairwise = sed(error) if return_sed else None
         else:
             output = pd.DataFrame({name: v.cpu().numpy() for name, v in columns.items()})
+            if return_sed:
+                pairwise = pd.DataFrame(sed(error).cpu().numpy())
             if return_cov:
                 error = pd.DataFrame(error.cpu().numpy())
-        return (output, error) if return_cov else output
-
-    def predict_sed(self, newdata=None, *, re_form=None, allow_new_levels=False, return_type="dataframe"):
-        r"""Pairwise standard errors of differences between predicted means.
-
-        For predictions with prediction-error covariance matrix
-        :math:`C`, entry :math:`(i, j)` is
-
-        .. math::
-
-            \sqrt{C_{ii} + C_{jj} - 2 C_{ij}}.
-
-        The diagonal is zero. Rows and columns follow the prediction order,
-        including retained training rows when ``newdata=None``.
-
-        Args:
-            newdata (pandas.DataFrame, optional): Predictors for new rows, with
-                the same requirements as :meth:`predict`. Defaults to ``None``,
-                which uses the training design.
-            re_form (str, optional): Random-effect selection formula, as in
-                :meth:`predict`. ``None`` includes all random effects and
-                ``"~0"`` uses fixed effects only.
-            allow_new_levels (bool, optional): If ``True``, unseen groups
-                contribute zero and their prior variance. Unseen groups raise
-                an error by default.
-            return_type (str, optional): ``"dataframe"`` (default) or
-                ``"tensor"``.
-
-        Returns:
-            pandas.DataFrame or torch.Tensor: An ``n × n`` matrix of standard
-            errors of pairwise differences. The diagonal is zero.
-
-        Raises:
-            ValueError: If ``return_type`` is invalid, or if argument validation
-                in :meth:`predict` fails.
-            TypeError: If the new data or selection formula has the wrong type.
-
-        Note:
-            Results describe the selected mean and treat covariance parameters
-            as known. Residual variance is not included, matching
-            ``predict(..., return_cov=True)``.
-        """
-        if return_type not in ("dataframe", "tensor"):
-            raise ValueError("return_type must be 'dataframe' or 'tensor'")
-        _, cov = self.predict(newdata, re_form=re_form, allow_new_levels=allow_new_levels, return_cov=True, return_type="tensor")
-        result = sed(cov)
-        return result if return_type == "tensor" else pd.DataFrame(result.cpu().numpy())
+        if return_cov and return_sed:
+            return output, error, pairwise
+        if return_cov:
+            return output, error
+        if return_sed:
+            return output, pairwise
+        return output
