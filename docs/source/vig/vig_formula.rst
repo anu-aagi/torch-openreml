@@ -168,12 +168,14 @@ of their difference is zero.
 
 .. jupyter-execute::
 
-    print(fit.predict_sed(new, re_form=selection))
+    _, sed_matrix = fit.predict(new, re_form=selection, return_sed=True)
+    print(sed_matrix)
     print(fit.ranef(se=True)["gen"].head())
 
 If you already have a prediction-error covariance tensor, use
 :func:`torch_openreml.post.sed` directly. This gives the same matrix as
-``fit.predict_sed()`` for the same rows and random-effect selection.
+the second element of ``fit.predict(..., return_sed=True)`` for the same
+rows and random-effect selection.
 
 .. jupyter-execute::
 
