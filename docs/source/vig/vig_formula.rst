@@ -51,15 +51,15 @@ Fixed effects and their uncertainty
 
 The intercept estimates the mean yield for R1. The coefficients for
 R2 and R3 give the differences in mean yield from R1. To get just
-the estimates, use ``fit.fixef()``. The summary also gives the standard
-errors and t statistics.
+the estimates, use ``fit.fixef()``. Use ``fit.fixef(se=True)`` to include standard
+errors. The summary also gives t statistics.
 
 The diagonal of ``fit.vcov()`` contains the variances of the estimates.
 Taking their square roots reproduces the standard errors in the summary.
 
 .. jupyter-execute::
 
-    coefficients = fit.fixef()
+    coefficients = fit.fixef(se=True)
     print(coefficients)
 
 .. jupyter-execute::
@@ -139,6 +139,64 @@ zero. The model still includes the effect of a known block.
 All three rows now have the same prediction because they share a
 replicate and block. Missing predictors and unseen levels of fixed
 factors still raise errors.
+
+Prediction uncertainty
+~~~~~~~~~~~~~~~~~~~~~~
+
+For a genotype comparison, include the genotype effect and leave out
+the block effect. The standard error describes uncertainty in the
+predicted mean for that combination of replicate and genotype.
+
+.. jupyter-execute::
+
+    selection = "~(1 | gen)"
+    means, pec = fit.predict(new, re_form=selection, se_fit=True, return_cov=True)
+    print(means)
+    print(pec)
+
+The diagonal of the prediction-error covariance matrix (``pec``) gives
+the prediction-error variances (PEV). Their square roots are the
+``std_error`` column. The calculation includes covariance between the
+fixed and random estimation errors. For population means alone, use
+``re_form="~0"``. Omit ``return_cov=True`` to avoid building a square
+matrix of predictions.
+
+For a difference between rows i and j, the variance is the sum of
+their two PEVs minus twice their prediction-error covariance. The first
+and third rows below repeat the same prediction, so the standard error
+of their difference is zero.
+
+.. jupyter-execute::
+
+    print(fit.predict_sed(new, re_form=selection))
+    print(fit.ranef(se=True)["gen"].head())
+
+If you already have a prediction-error covariance tensor, use
+:func:`torch_openreml.post.sed` directly. This gives the same matrix as
+``fit.predict_sed()`` for the same rows and random-effect selection.
+
+.. jupyter-execute::
+
+    from torch_openreml.post import sed
+
+    _, pec_tensor = fit.predict(new, re_form=selection, return_cov=True, return_type="tensor")
+    print(sed(pec_tensor))
+
+The ``_se`` columns in ``ranef`` measure prediction error for each random
+effect alone. For an unseen group allowed by ``allow_new_levels=True``,
+the predicted effect is zero but its uncertainty includes the fitted
+group variance. Rows sharing a new group share that random effect.
+
+.. jupyter-execute::
+
+    print(fit.predict(new, interval="confidence", level=0.95))
+    print(fit.predict(new, interval="prediction", level=0.95))
+
+These pointwise normal intervals treat fitted covariance parameters as
+known. A confidence interval targets the selected mean. A prediction
+interval targets a future observation and adds independent residual
+variance. Use the default ``re_form=None`` for prediction intervals.
+The optional ``std_error`` and ``pec`` always refer to the mean.
 
 Random intercepts and slopes
 ----------------------------
@@ -229,21 +287,3 @@ includes their zero covariance. It also accepts factor predictors.
 
 Both ``cs`` and ``ar1`` require at least two coefficient columns.
 Use ``ar1(0 + visit | subject, hom=FALSE)`` for separate visit variances.
-
-For repeated visits, specify the category sequence explicitly. The lag
-is the distance between coefficient columns, regardless of elapsed time.
-A numeric predictor alone gives a single slope. The following example
-assumes a DataFrame with replicate measurements at each visit.
-
-.. code-block:: python
-
-    data["visit"] = pd.Categorical(
-        data["visit"], categories=["baseline", "week2", "week4"], ordered=False
-    )
-    fit = lmer("response ~ visit + ar1(0 + visit | subject)", data)
-    print(fit.varcorr())
-
-Only observed categories enter the training design. Prediction reuses
-their fitted order. The tag applies to the random effects and leaves
-the residuals independent. The design builder requires more observations
-than random coefficients in each block.
