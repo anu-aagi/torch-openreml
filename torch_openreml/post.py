@@ -16,11 +16,13 @@ Marginal fitted values use only fixed effects. Conditional fitted
 values include random effects as well. In both cases, residuals are
 the observed responses minus the corresponding fitted values.
 
-For numerical stability, these functions add :math:`10^{-6}\symbf{I}`
+For numerical stability, functions that factorise the marginal covariance add :math:`10^{-6}\symbf{I}`
 to :math:`\symbf{V}` before factorisation. This adjustment also applies
 if you have already regularised ``v``.
 
 Functions:
+    sed:
+        Pairwise standard errors of differences from a covariance matrix.
     blue:
         Best linear unbiased estimator of the fixed effects
         :math:`\boldsymbol{\beta}`.
@@ -54,6 +56,28 @@ import math
 
 import torch
 from torch_openreml.utils import get_device, get_dtype
+
+
+def sed(cov):
+    """Compute pairwise standard errors of differences.
+
+    Args:
+        cov (torch.Tensor): Square covariance matrix of estimates. For
+            predicted random effects, supply their prediction-error
+            covariance, e.g. the last block of ``reml.c_inverse_blocks()``.
+
+    Returns:
+        torch.Tensor: A matrix in the same order as ``cov``. Entry (i, j)
+        is the square root of ``cov[i, i] + cov[j, j] - 2 * cov[i, j]``.
+        Negative values from rounding are clipped before taking square roots.
+    """
+    if not isinstance(cov, torch.Tensor):
+        raise TypeError("cov must be a torch.Tensor")
+    if cov.ndim != 2 or cov.shape[0] != cov.shape[1]:
+        raise ValueError("cov must be a square matrix")
+    var = cov.diagonal()
+    return (var[:, None] + var[None, :] - 2 * cov).clamp_min(0).sqrt()
+
 
 def blue(y, x, v):
     r"""
