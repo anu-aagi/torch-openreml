@@ -18,7 +18,6 @@
       ~FittedLmerModel.fixef
       ~FittedLmerModel.is_converged
       ~FittedLmerModel.predict
-      ~FittedLmerModel.predict_sed
       ~FittedLmerModel.ranef
       ~FittedLmerModel.residuals
       ~FittedLmerModel.summary
