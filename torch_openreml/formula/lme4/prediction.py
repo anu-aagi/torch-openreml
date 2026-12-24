@@ -1,9 +1,8 @@
 """Evaluate conditional and population-level predictions for a formula fit.
 
 This module is the tensor-level prediction engine behind
-:meth:`~torch_openreml.formula.lme4.FittedLmerModel.predict` and
-:meth:`~torch_openreml.formula.lme4.FittedLmerModel.predict_sed`. It selects
-the requested random-effect coefficients, evaluates the linear predictor for
+:meth:`~torch_openreml.formula.lme4.FittedLmerModel.predict`. It selects the
+requested random-effect coefficients, evaluates the linear predictor for
 training or new data, and optionally computes prediction-error covariances.
 Argument validation, intervals and DataFrame formatting remain in
 :class:`~torch_openreml.formula.lme4.FittedLmerModel`.
@@ -68,10 +67,9 @@ def _unseen_error(data, info, groups, w, sigma, full):
 def predict_values(fit, newdata, re_form, allow_new_levels, *, uncertainty=False, full=False):
     r"""Evaluate the linear predictor and its prediction-error cross-products.
 
-    This tensor kernel is shared by
-    :meth:`~torch_openreml.formula.lme4.FittedLmerModel.predict` and
-    :meth:`~torch_openreml.formula.lme4.FittedLmerModel.predict_sed`. It does
-    not add residual variance or format a DataFrame.
+    This tensor kernel is used by
+    :meth:`~torch_openreml.formula.lme4.FittedLmerModel.predict`. It does not
+    add residual variance or format a DataFrame.
 
     Args:
         fit (FittedLmerModel): Fitted formula model.
