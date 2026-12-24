@@ -50,6 +50,7 @@ from torch_openreml.methods import CForm, Marginal
 from torch_openreml.post import (
     blue,
     blup,
+    c_inverse_blocks as marginal_c_inverse_blocks,
     cov_blue,
     cov_blup,
     loglik,
@@ -555,7 +556,10 @@ class MixedModelREML:
         :math:`\symbf{C}_{11} = (\symbf{X}^\top\symbf{V}^{-1}\symbf{X})^{-1}`
         is the covariance of the fixed-effect estimates and
         :math:`\symbf{C}_{22}` is the prediction-error covariance of the
-        random-effect predictions.
+        random-effect predictions. If the C-form cannot be inverted because
+        :math:`\symbf{G}` is singular, the blocks are evaluated through the
+        marginal covariance :math:`\symbf{V}`, without inverting
+        :math:`\symbf{G}`.
 
         Args:
             x (torch.Tensor, optional): Fixed-effect design matrix of shape ``(n, p)``.
@@ -593,7 +597,21 @@ class MixedModelREML:
         free_params = self._post_free_params(free_params)
         if self._cform is None:
             self._cform = CForm()
-        return self._cform.c_inverse_blocks(self, x, free_params)
+        try:
+            return self._cform.c_inverse_blocks(self, x, free_params)
+        except torch.linalg.LinAlgError:
+            z_is_matrix = isinstance(self.Z, Matrix)
+            kz = self.Z.num_free_params if z_is_matrix else 0
+            kg = self.G.num_free_params
+            z = self.Z(free_params[:kz]) if z_is_matrix else self.Z
+            g = self.G(free_params[kz:kz + kg])
+            device, dtype = free_params.device, free_params.dtype
+            return marginal_c_inverse_blocks(
+                x.to(device=device, dtype=dtype),
+                z.to(device=device, dtype=dtype),
+                g.to(device=device, dtype=dtype),
+                self.V(free_params).to(device=device, dtype=dtype),
+            )
 
     def marginal_predict(self, y=None, x=None, free_params=None):
         r"""Return fitted values using only the fixed effects.
