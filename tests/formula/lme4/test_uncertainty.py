@@ -37,7 +37,7 @@ def test_joint_prediction_and_blup_errors(slopes, term):
     new = slopes.iloc[rows]
     pred = fit.predict(new, se_fit=True)
     assert pred.std_error.tolist() == pytest.approx(expected.diag()[rows].sqrt().tolist())
-    sed = fit.predict_sed(new, return_type="tensor")
+    _, sed = fit.predict(new, return_sed=True, return_type="tensor")
     diff = w[rows][:, None] - w[rows][None, :]
     torch.testing.assert_close(sed.square(), ((diff @ inverse) * diff).sum(-1))
     assert sed[0, 3] == 0
@@ -131,11 +131,18 @@ def test_fixed_effect_standard_errors(slopes, rhs):
     pd.testing.assert_frame_equal(table, fit.summary().fixed_effects.drop(columns="t value"))
 
 
-def test_predict_sed_matches_tensor_utility(slopes):
+def test_return_sed_matches_tensor_utility(slopes):
     from torch_openreml.post import sed
 
     fit = lmer("y ~ x + (x|g)", slopes)
     new = slopes.iloc[[2, 6, 2]]
     _, cov = fit.predict(new, re_form="~(1|g)", return_cov=True, return_type="tensor")
     expected = pd.DataFrame(sed(cov).numpy())
-    pd.testing.assert_frame_equal(fit.predict_sed(new, re_form="~(1|g)"), expected)
+    _, actual = fit.predict(new, re_form="~(1|g)", return_sed=True)
+    pd.testing.assert_frame_equal(actual, expected)
+    output, covariance, pairwise = fit.predict(
+        new, re_form="~(1|g)", return_cov=True, return_sed=True
+    )
+    pd.testing.assert_frame_equal(pairwise, expected)
+    pd.testing.assert_frame_equal(covariance, pd.DataFrame(cov.numpy()))
+    pd.testing.assert_frame_equal(output, fit.predict(new, re_form="~(1|g)"))
